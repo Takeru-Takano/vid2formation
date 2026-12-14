@@ -2,6 +2,21 @@
 
 **vid2formation** turns dance practice videos into 2D stage formation charts and vertical 1080x1920 review videos. It combines AI person detection, pose estimation, ReID + Viterbi multi-person tracking, camera-motion-aware floor homography, and an interactive PC/iPad browser editor.
 
+> ※プライバシー・著作権保護のため、掲載している参考画像の映像部分は合成・ぼかし加工しています。
+
+<table>
+  <tr>
+    <td align="center" width="38%">
+      <img src="docs/images/hero_demo.gif" alt="完成縦型動画イメージ" width="240"><br>
+      <sub><b>完成動画イメージ（縦型 1080×1920）</b><br>上：練習映像 / 下：2Dフォーメーション図</sub>
+    </td>
+    <td align="center" width="62%">
+      <img src="docs/images/04_formation_editor.png" alt="フォーメーション編集画面" width="100%"><br>
+      <sub><b>フォーメーション編集画面（web/editor.html）</b><br>映像の追跡枠と2Dステージ図・タイムラインを連動編集</sub>
+    </td>
+  </tr>
+</table>
+
 ## 主な特徴
 
 - **AI 人物検出・骨格推定**: 動画から出演者ごとのバウンディングボックスと骨格（Halpe26）を自動検出
@@ -66,6 +81,31 @@ winget install Gyan.FFmpeg
 | **5.5 自信が持てない所の確認**（任意） | `要確認の画像を自動生成` → `追跡結果の確認・修正` → `修正を反映して再追跡` | 3.5 と同様に確認・修正し、対象メンバーだけ再追跡 | 5〜10分 |
 | **6. フォーメーションを作る** | `フォーメーションを自動生成` → `自動仕上げを実行` → `フォーメーション編集を開く` | 下の「編集画面での仕上げ方」に沿って微調整し保存 | 数分〜 |
 | **7. 完成動画を作る** | `完成動画を書き出す` | 待つ。`projects/<曲>/仕上げ/` に縦型 1080x1920 の MP4 が出力されます | 約1分（3分の曲） |
+
+### 主な画面のイメージ
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/01_home.png" alt="編集ホーム画面" width="100%"><br>
+      <sub><b>編集ホーム（段階 0〜7）</b>：進捗管理と処理実行</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/02_verify_pose.png" alt="同一人物の確認画面" width="100%"><br>
+      <sub><b>同一人物の確認（段階 3.5 / 5.5）</b>：対象枠と Halpe26 骨格表示</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/03_floor_grid.png" alt="床グリッド調整画面" width="100%"><br>
+      <sub><b>床グリッド調整（段階 4）</b>：自動推定と 4 隅ドラッグ微調整</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/04_formation_editor.png" alt="フォーメーション編集画面" width="100%"><br>
+      <sub><b>フォーメーション編集（段階 6）</b>：映像枠と図の連動調整</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
