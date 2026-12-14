@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>移動しています…</title>
+<script>
+// 旧「new.html」は 1階層目「index.html」と 2階層目「home.html」に分離しました（2026-12-11）。
+const w = new URLSearchParams(location.search).get("work");
+location.replace(w ? ("home.html?work=" + encodeURIComponent(w)) : "index.html");
+</script>
+</head>
+<body style="background:#16181d;color:#eee;font-family:system-ui,sans-serif;padding:24px;">
+  <p>新しい画面へ移動しています… <a href="index.html" style="color:#4fa3ff">曲を選ぶ画面を開く</a></p>
+</body>
+</html>

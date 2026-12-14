@@ -1,0 +1,15 @@
+# vid2formation 標準環境用パッケージ
+#
+# 【Windows で NVIDIA GPU を使う場合の注意】
+# CPU 版の `onnxruntime` と GPU 版の `onnxruntime-gpu` を同じ仮想環境に混在させると、
+# CUDA Execution Provider が無効になったり DLL の競合が起きたりします。
+# CPU 版の `onnxruntime` はインストールしないでください（もし入っている場合は
+# `pip uninstall -y onnxruntime` してから `onnxruntime-gpu` を入れ直してください）。
+
+numpy
+scipy
+pillow
+opencv-python
+onnx
+rtmlib
+onnxruntime-gpu

@@ -1,0 +1,21 @@
+# vid2formation 高精度追跡モード（SAMURAI / SAM 2）用ガイド
+#
+# このファイルは任意の拡張機能（.venv_samurai）を導入するための手順案内です。
+# 標準の追跡・フォーメーション編集機能だけを使う場合は導入不要です。
+#
+# 導入手順例（Windows / NVIDIA CUDA 12.x 環境の例）:
+#   1. 専用仮想環境を作成して有効化する:
+#      python -m venv .venv_samurai
+#      .venv_samurai\Scripts\activate
+#
+#   2. PyTorch (CUDA 版) をインストールする（環境に合わせて CUDA バージョンを選択）:
+#      pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+#
+#   3. モデルと SAMURAI リポジトリを取得する:
+#      python scripts/setup_models.py --with-samurai
+#
+#   4. SAM 2 を editable モードでインストールする:
+#      pip install -e models/samurai/sam2
+#
+#   5. 補助パッケージ（必要な場合）:
+#      pip install numpy scipy pillow opencv-python

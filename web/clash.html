@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登録の知らせを確認</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; padding-bottom:48px; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; min-width:220px; }
+  main { max-width:1180px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button, .linkBtn {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    min-height:44px; min-width:44px; font-size:15px; font-weight:600;
+    border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg);
+    padding:0 14px; cursor:pointer; text-decoration:none;
+  }
+  button:hover, .linkBtn:hover { background:#3a4150; }
+  button.main, .linkBtn.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.main:hover, .linkBtn.main:hover { background:#3b8de8; }
+  button.warnBtn, .linkBtn.warnBtn { background:#593d12; border-color:var(--warn); color:#ffe0a3; }
+  button.warnBtn:hover, .linkBtn.warnBtn:hover { background:#734f17; }
+  button:disabled { opacity:.45; cursor:default; }
+  .small { color:var(--sub); font-size:14px; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  .summaryHead { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .badge {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:4px 10px; border-radius:999px; font-weight:700; font-size:14px;
+    background:#171a20; border:2px solid #556;
+  }
+  .swatch { width:12px; height:12px; border-radius:50%; display:inline-block; flex:none; }
+  .runs { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .runChip {
+    min-height:38px; padding:4px 12px; font-size:14px; font-weight:600;
+    border-radius:8px; border:1px solid #495264; background:#1a1e26; color:var(--fg); cursor:pointer;
+  }
+  .runChip.cur { border-color:var(--acc); background:#1d3452; color:#fff; }
+
+  /* かたまり一括修正カード */
+  .bulkSelectBar {
+    display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+    margin-bottom:10px;
+  }
+  .bulkSelectBar button {
+    min-height:40px; padding:4px 12px; font-size:14px;
+  }
+  .bulkGroupBtn.allSelected {
+    border-color:var(--acc); background:#1d3452; color:#fff;
+  }
+  .bulkCount {
+    margin-left:auto; font-size:15px; font-weight:700; color:#cfe4ff;
+    padding:4px 10px; border-radius:8px; background:#171d27; border:1px solid #35465e;
+  }
+  .bulkApplyBar {
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+    padding:10px 12px; border-radius:8px; background:#171a21; border:1px solid #343b49;
+    margin-bottom:12px;
+  }
+  .bulkApplyBar label { font-size:14px; font-weight:600; color:var(--sub); }
+  .bulkApplyBar select {
+    min-height:44px; min-width:180px; padding:0 12px; font-size:15px; font-weight:600;
+    border-radius:8px; border:1px solid #556; background:#232833; color:var(--fg);
+  }
+  .bulkApplyBar select:disabled { opacity:.5; }
+  .bulkList {
+    display:flex; flex-direction:column; gap:6px;
+    max-height:360px; overflow-y:auto; padding-right:2px;
+  }
+  .bulkItem {
+    display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    padding:8px 10px; border-radius:8px; background:#181b21; border:1px solid #343a46;
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .bulkItem.selected {
+    background:#1a2738; border-color:var(--acc);
+  }
+  .bulkItemLabel {
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    flex:1 1 320px; cursor:pointer; user-select:none; min-height:36px;
+  }
+  .bulkItemLabel input[type="checkbox"] {
+    width:21px; height:21px; margin:0; accent-color:var(--acc); cursor:pointer; flex:none;
+  }
+  .bulkItemTid { font-weight:700; font-size:15px; }
+  .bulkItemMeta { font-size:14px; color:#c8d3e0; }
+  .bulkViewBtn { min-height:38px; padding:0 12px; font-size:14px; flex:none; }
+
+  /* メインのコマ表示 */
+  .viewerTop { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .viewerMeta { flex:1; min-width:220px; font-size:16px; }
+  .toggleBox {
+    display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 12px;
+    border-radius:8px; border:1px solid #556; background:#262b36; color:var(--fg);
+    font-size:15px; font-weight:600; cursor:pointer; user-select:none;
+  }
+  .toggleBox input { width:18px; height:18px; margin:0; accent-color:var(--acc); cursor:pointer; }
+  .sliderRow { display:flex; gap:10px; align-items:center; margin:8px 0 12px; }
+  .sliderRow input[type="range"] { flex:1; min-height:32px; accent-color:var(--acc); cursor:pointer; }
+  .fullWrap {
+    background:#0b0c10; border-radius:8px; overflow:hidden; border:1px solid #353b48;
+    display:flex; align-items:center; justify-content:center; min-height:240px; position:relative;
+  }
+  .fullWrap img { max-width:100%; max-height:66vh; display:block; cursor:zoom-in; }
+  .loadingBadge {
+    position:absolute; top:10px; right:10px; background:#000c; color:#fff;
+    padding:4px 10px; border-radius:6px; font-size:13px; display:none;
+  }
+  .fullWrap.loading .loadingBadge { display:block; }
+
+  /* 同じコマからの拡大並べ比べ */
+  .cropGrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-top:12px; }
+  .cropCard {
+    background:#181b21; border-radius:10px; border:2px solid #444; overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  .cropHead { padding:8px 10px; font-weight:700; display:flex; align-items:center; gap:8px; background:#12151a; flex-wrap:wrap; }
+  .cropMeta {
+    padding:6px 10px; font-size:13px; color:#c8d3e0; background:#141820;
+    border-top:1px solid #262c38; border-bottom:1px solid #262c38;
+  }
+  .cropImgWrap { background:#000; height:260px; display:flex; align-items:center; justify-content:center; cursor:zoom-in; }
+  .cropImgWrap img { max-width:100%; max-height:260px; display:block; object-fit:contain; }
+  .cropFix {
+    padding:10px; background:#14171d; border-top:1px solid #2b3140;
+    display:flex; flex-direction:column; gap:8px; margin-top:auto;
+  }
+  .cropFixBtnFull { width:100%; }
+  .cropReassignRow { display:flex; gap:8px; align-items:stretch; flex-wrap:wrap; }
+  .cropReassignRow select {
+    flex:1 1 130px; min-height:44px; padding:0 10px; font-size:15px; font-weight:600;
+    border-radius:8px; border:1px solid #556; background:#232833; color:var(--fg);
+  }
+  .cropReassignRow select:disabled { opacity:.5; }
+  .cropReassignRow button { flex:1 1 140px; }
+
+  /* 解消済み完了カード */
+  .resolvedCard {
+    background:#16291b; border:2px solid var(--ok); border-radius:12px;
+    padding:20px 18px; margin-bottom:14px;
+  }
+  .resolvedCard h2 { color:#a5f0a8; font-size:20px; margin:0 0 8px; }
+  .resolvedActions { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button.okBtn, .linkBtn.okBtn { background:var(--ok); border-color:var(--ok); color:#0b1a0d; font-weight:700; }
+  button.okBtn:hover, .linkBtn.okBtn:hover { background:#5ec262; }
+
+  /* トースト通知 */
+  .toast {
+    position:fixed; left:50%; bottom:20px; transform:translateX(-50%) translateY(16px);
+    z-index:100; max-width:calc(100vw - 32px);
+    padding:12px 18px; border-radius:10px; font-size:15px; font-weight:600;
+    background:#193520; border:1px solid var(--ok); color:#eaffec;
+    box-shadow:0 8px 24px rgba(0, 0, 0, 0.55);
+    opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease;
+  }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast.errToast { background:#3a181a; border-color:var(--ng); color:#ffdede; }
+
+  /* おすすめコマ一覧 */
+  .thumbGrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:10px; }
+  .thumbCard {
+    background:#181b21; border-radius:8px; border:2px solid #343a46; overflow:hidden;
+    cursor:pointer; text-align:left; padding:0; display:flex; flex-direction:column; color:var(--fg);
+  }
+  .thumbCard:hover { border-color:#7298c8; }
+  .thumbCard.cur { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc) inset; }
+  .thumbCard img { width:100%; aspect-ratio:16/9; object-fit:cover; background:#000; display:block; }
+  .thumbMeta { padding:8px 10px; font-size:13px; width:100%; }
+
+  /* 代表写真の見比べ */
+  .refCols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; }
+  .refCol { background:#181b21; border-radius:10px; border:2px solid #444; padding:10px; }
+  .refImgs { display:flex; gap:8px; overflow-x:auto; margin-top:8px; }
+  .refImgs img { height:180px; border-radius:6px; background:#000; cursor:zoom-in; }
+
+  dialog#zoomDlg {
+    padding:0; border:none; background:transparent; max-width:96vw; max-height:94vh;
+  }
+  dialog#zoomDlg::backdrop { background:rgba(0, 0, 0, 0.85); }
+  .zoomBox { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .zoomBox img { max-width:94vw; max-height:84vh; border-radius:8px; background:#000; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="pageTitle">登録の知らせを確認</h1>
+  <span id="workLabel" class="small"></span>
+  <a id="fixBtnTop" class="linkBtn main" href="#">登録画面で名前を直す</a>
+</header>
+<main>
+  <div id="loadErr" class="err"></div>
+
+  <section class="resolvedCard" id="resolvedCard" style="display:none">
+    <h2>✅ 同時出現は解消されました！</h2>
+    <div id="resolvedDesc" class="small" style="color:#d4f5d6"></div>
+    <div class="resolvedActions">
+      <a id="resolvedHomeBtn" class="linkBtn okBtn" href="#">編集ホームへ戻る</a>
+      <a id="resolvedRegBtn" class="linkBtn" href="#">人の登録画面を開く</a>
+    </div>
+  </section>
+
+  <section class="card" id="summaryCard" style="display:none">
+    <div class="summaryHead">
+      <div>
+        <h2 id="summaryTitle">同じ名前の仲間が同時に映っています</h2>
+        <div id="summaryDesc" class="small"></div>
+      </div>
+      <a id="fixBtnMid" class="linkBtn warnBtn" href="#">該当する仲間を登録画面で直す</a>
+    </div>
+    <div id="groupBadges" class="badges"></div>
+    <div class="small">同時に映っている区間（押すとその時刻へ移動します）:</div>
+    <div id="runChips" class="runs"></div>
+  </section>
+
+  <section class="card" id="bulkTrackCard" style="display:none">
+    <h2>かたまりをまとめて直す（複数選択・一括変更）</h2>
+    <div class="small" style="margin-bottom:10px">同じ仲間や複数のかたまりをチェックして、まとめて「分からない」に外したり別の名前へ付け替えたりできます。</div>
+    <div id="bulkSelectBar" class="bulkSelectBar"></div>
+    <div class="bulkApplyBar">
+      <label for="bulkAssignSel">まとめて設定する名前:</label>
+      <select id="bulkAssignSel" aria-label="まとめて設定する割り当て先"></select>
+      <button id="bulkApplyBtn" type="button" class="warnBtn" disabled>選択中の 0 件をまとめて設定</button>
+    </div>
+    <div id="bulkTrackList" class="bulkList"></div>
+  </section>
+
+  <section class="card" id="viewerCard" style="display:none">
+    <h2>1. どのコマで誰と誰が一緒に映っているか（1枚で確認）</h2>
+    <div class="viewerTop">
+      <button id="prevBtn" type="button">◀ 前のコマ</button>
+      <div id="viewerMeta" class="viewerMeta"></div>
+      <label class="toggleBox" title="チェックを外すと四角い枠や文字・骨組みを消して写真だけ表示します"><input type="checkbox" id="showBoxes" checked> 枠・文字・骨組みを表示</label>
+      <button id="nextBtn" type="button">次のコマ ▶</button>
+    </div>
+    <div class="sliderRow">
+      <span class="small" id="sliderStart">1</span>
+      <input id="frameSlider" type="range" min="0" max="0" value="0" aria-label="同時出現コマの切り替え">
+      <span class="small" id="sliderEnd">1</span>
+    </div>
+    <div id="fullWrap" class="fullWrap">
+      <img id="fullImg" alt="同時に映っているコマの全体画像">
+      <span class="loadingBadge">読み込み中…</span>
+    </div>
+    <div class="small" style="margin-top:8px">※ 全体画像・拡大画像のどちらも、タップ／クリックすると大きく表示できます。キーボードの ← / → でもコマを切り替えられます。</div>
+    <h3 style="font-size:15px;margin:14px 0 6px">このコマの拡大比べ（同じ瞬間のそれぞれの人）</h3>
+    <div id="cropGrid" class="cropGrid"></div>
+  </section>
+
+  <section class="card" id="thumbsCard" style="display:none">
+    <h2>2. 主なコマの一覧（押すと上の拡大画面へ切り替わります）</h2>
+    <div id="thumbGrid" class="thumbGrid"></div>
+  </section>
+
+  <section class="card" id="refCard" style="display:none">
+    <details open>
+      <summary style="cursor:pointer;font-weight:700;font-size:16px">3. それぞれの仲間の代表写真（登録画面の見本）</summary>
+      <div class="small" style="margin:6px 0 10px">どちらの仲間が別の人かを見比べてから、「登録画面で名前を直す」で修正してください。</div>
+      <div id="refCols" class="refCols"></div>
+    </details>
+  </section>
+</main>
+
+<dialog id="zoomDlg">
+  <div class="zoomBox">
+    <img id="zoomImg" alt="">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label id="zoomToggleWrap" class="toggleBox"><input type="checkbox" id="zoomShowBoxes" checked> 枠・文字・骨組みを表示</label>
+      <button id="zoomClose" type="button">閉じる</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const sp = new URLSearchParams(location.search);
+const WORK = sp.get("work") || "";
+const NAME = sp.get("name") || "";
+const GROUPS_PARAM = sp.get("groups") || "";
+
+const fileUrl = rel => "/projects/" + encodeURIComponent(WORK) + "/" + rel.split("/").map(encodeURIComponent).join("/");
+
+let DATA = null;
+let CUR_IDX = 0;
+let SHOW_BOXES = true;
+let ZOOM_FRAME_ARGS = null;
+let IS_FIXING = false;
+let TOAST_TIMER = null;
+let BULK_ITEMS = [];
+const SELECTED_TIDS = new Set();
+
+function showToast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.toggle("errToast", !!isErr);
+  el.classList.add("show");
+  if (TOAST_TIMER) clearTimeout(TOAST_TIMER);
+  TOAST_TIMER = setTimeout(() => {
+    el.classList.remove("show");
+  }, isErr ? 5500 : 4000);
+}
+
+function formatChunkInfo(p) {
+  if (!p || p["かたまり"] == null) return "";
+  const parts = [];
+  if (p["かたまり開始"] != null && p["かたまり終了"] != null) {
+    parts.push(`${p["かたまり開始"]}〜${p["かたまり終了"]}`);
+  }
+  if (p["かたまり長さ"] != null) {
+    parts.push(`${p["かたまり長さ"]}秒`);
+  }
+  if (p["かたまりコマ数"] != null) {
+    parts.push(`${p["かたまりコマ数"]}コマ`);
+  }
+  return `かたまり ${p["かたまり"]}` + (parts.length ? `（${parts.join("・")}）` : "");
+}
+
+function getAssignCandidates() {
+  const base = Array.isArray(DATA && DATA["名前の候補"]) ? DATA["名前の候補"] : [];
+  const list = [];
+  const seen = new Set();
+  for (const name of base) {
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      list.push(name);
+    }
+  }
+  for (const special of ["分からない", "人ではない"]) {
+    if (!seen.has(special)) {
+      seen.add(special);
+      list.push(special);
+    }
+  }
+  return list;
+}
+
+async function fixChunk(tid, assign, chunkInfo, triggerBtn) {
+  if (IS_FIXING) return;
+  const label = chunkInfo || `かたまり ${tid}`;
+  const confirmMsg = assign === "分からない"
+    ? `${label} を「分からない」に外します。\n見本と知らせも自動で更新されます。よろしいですか？`
+    : `${label} を「${assign}」に付け替えます。\n見本と知らせも自動で更新されます。よろしいですか？`;
+  if (!confirm(confirmMsg)) return;
+
+  IS_FIXING = true;
+  const controls = Array.from(document.querySelectorAll(".cropFix button, .cropFix select, #bulkTrackCard button, #bulkTrackCard select, #bulkTrackCard input"));
+  const prevDisabled = controls.map(el => el.disabled);
+  controls.forEach(el => { el.disabled = true; });
+  const prevText = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) triggerBtn.textContent = "反映中…";
+
+  try {
+    const r = await fetch("/api/clash/fix", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ work: WORK, tid, assign })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) {
+      throw new Error(j.error || ("HTTP " + r.status));
+    }
+    const msg = assign === "分からない"
+      ? `かたまり ${tid} を「分からない」に変更し、見本と知らせを更新しました`
+      : `かたまり ${tid} を「${assign}」に付け替え、見本と知らせを更新しました`;
+    showToast(msg, false);
+    await load();
+  } catch (e) {
+    showToast("修正の反映に失敗しました: " + e.message, true);
+    controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
+    if (triggerBtn) triggerBtn.textContent = prevText;
+  } finally {
+    IS_FIXING = false;
+    updateBulkUI();
+  }
+}
+
+function buildBulkItems() {
+  const colorByGid = Object.fromEntries((DATA["仲間"] || []).map(g => [g["番号"], g["色"]]));
+  if (Array.isArray(DATA["かたまりの一覧"])) {
+    return DATA["かたまりの一覧"]
+      .filter(item => item && item["かたまり"] != null)
+      .map(item => ({
+        ...item,
+        "かたまり": Number(item["かたまり"]),
+        "色": item["色"] || colorByGid[item["仲間"]] || "#4fa3ff"
+      }));
+  }
+  // 旧レスポンス向けフォールバック: DATA["コマ"] から集計
+  const byTid = new Map();
+  const frames = DATA["コマ"] || [];
+  frames.forEach((f, idx) => {
+    for (const p of (f["人"] || [])) {
+      if (p["かたまり"] == null) continue;
+      const tid = Number(p["かたまり"]);
+      let rec = byTid.get(tid);
+      if (!rec) {
+        rec = {
+          "かたまり": tid,
+          "仲間": p["仲間"],
+          "色": colorByGid[p["仲間"]] || "#4fa3ff",
+          "長さ": p["かたまり長さ"] != null ? p["かたまり長さ"] : null,
+          "開始": p["かたまり開始"] != null ? p["かたまり開始"] : f["時刻表示"],
+          "終了": p["かたまり終了"] != null ? p["かたまり終了"] : f["時刻表示"],
+          "コマ数": p["かたまりコマ数"] != null ? p["かたまりコマ数"] : 0,
+          "同時コマ数": 0,
+          "代表idx": idx,
+          "代表k": f["k"],
+          "現在の割当": p["現在の割当"] || DATA["名前"] || ""
+        };
+        byTid.set(tid, rec);
+      }
+      rec["同時コマ数"] += 1;
+      if (p["かたまりコマ数"] == null) rec["コマ数"] = rec["同時コマ数"];
+    }
+  });
+  return Array.from(byTid.values()).sort((a, b) => (a["仲間"] - b["仲間"]) || (a["代表idx"] - b["代表idx"]) || (a["かたまり"] - b["かたまり"]));
+}
+
+function updateBulkUI() {
+  const total = BULK_ITEMS.length;
+  const selCount = SELECTED_TIDS.size;
+  const countEl = $("bulkCount");
+  if (countEl) countEl.textContent = `選択中: ${selCount} / ${total} かたまり`;
+
+  const applyBtn = $("bulkApplyBtn");
+  const assignSel = $("bulkAssignSel");
+  if (applyBtn) {
+    applyBtn.textContent = `選択中の ${selCount} 件をまとめて設定`;
+    applyBtn.disabled = IS_FIXING || selCount === 0 || !(assignSel && assignSel.value);
+  }
+
+  document.querySelectorAll(".bulkItem").forEach(row => {
+    const tid = Number(row.dataset.tid);
+    const checked = SELECTED_TIDS.has(tid);
+    row.classList.toggle("selected", checked);
+    const cb = row.querySelector('input[type="checkbox"]');
+    if (cb) cb.checked = checked;
+  });
+
+  document.querySelectorAll(".bulkGroupBtn").forEach(btn => {
+    const gid = Number(btn.dataset.gid);
+    const groupTids = BULK_ITEMS.filter(it => Number(it["仲間"]) === gid).map(it => it["かたまり"]);
+    const allSel = groupTids.length > 0 && groupTids.every(t => SELECTED_TIDS.has(t));
+    btn.classList.toggle("allSelected", allSel);
+  });
+}
+
+async function fixBulkChunks() {
+  if (IS_FIXING) return;
+  const tids = BULK_ITEMS.map(it => it["かたまり"]).filter(t => SELECTED_TIDS.has(t));
+  const assign = $("bulkAssignSel").value;
+  if (!tids.length || !assign) return;
+
+  const confirmMsg = `選択中の ${tids.length} 件のかたまりを「${assign}」にまとめて変更しますか？\n（自動で保存・見本と知らせが更新されます）`;
+  if (!confirm(confirmMsg)) return;
+
+  IS_FIXING = true;
+  const controls = Array.from(document.querySelectorAll(".cropFix button, .cropFix select, #bulkTrackCard button, #bulkTrackCard select, #bulkTrackCard input"));
+  const prevDisabled = controls.map(el => el.disabled);
+  controls.forEach(el => { el.disabled = true; });
+  const applyBtn = $("bulkApplyBtn");
+  const prevText = applyBtn.textContent;
+  applyBtn.textContent = "反映中…";
+
+  try {
+    const r = await fetch("/api/clash/fix-bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ work: WORK, tids, assign })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) {
+      throw new Error(j.error || ("HTTP " + r.status));
+    }
+    const updatedCount = j["更新数"] != null ? j["更新数"] : tids.length;
+    const msg = `${updatedCount} 件のかたまりを「${assign}」に変更し、見本と知らせを更新しました`;
+    showToast(msg, false);
+    await load();
+  } catch (e) {
+    showToast("一括修正の反映に失敗しました: " + e.message, true);
+    controls.forEach((el, i) => { el.disabled = prevDisabled[i]; });
+    applyBtn.textContent = prevText;
+  } finally {
+    IS_FIXING = false;
+    updateBulkUI();
+  }
+}
+
+function renderBulkTrackCard() {
+  SELECTED_TIDS.clear();
+  BULK_ITEMS = buildBulkItems();
+  const card = $("bulkTrackCard");
+  if (!BULK_ITEMS.length) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "";
+
+  // ワンクリック選択バー
+  const bar = $("bulkSelectBar");
+  bar.innerHTML = "";
+
+  const groupMap = new Map();
+  for (const g of (DATA["仲間"] || [])) {
+    groupMap.set(Number(g["番号"]), { gid: Number(g["番号"]), color: g["色"] || "#4fa3ff", tids: [] });
+  }
+  for (const it of BULK_ITEMS) {
+    const gid = Number(it["仲間"]);
+    if (!groupMap.has(gid)) {
+      groupMap.set(gid, { gid, color: it["色"] || "#4fa3ff", tids: [] });
+    }
+    groupMap.get(gid).tids.push(it["かたまり"]);
+  }
+
+  for (const g of groupMap.values()) {
+    if (!g.tids.length) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bulkGroupBtn";
+    btn.dataset.gid = String(g.gid);
+    btn.innerHTML = `<span class="swatch" style="background:${esc(g.color)}"></span>仲間 ${g.gid} をすべて選択（${g.tids.length}件）`;
+    btn.onclick = () => {
+      for (const tid of g.tids) SELECTED_TIDS.add(tid);
+      updateBulkUI();
+    };
+    bar.append(btn);
+  }
+
+  const selAllBtn = document.createElement("button");
+  selAllBtn.type = "button";
+  selAllBtn.textContent = "すべて選択";
+  selAllBtn.onclick = () => {
+    for (const it of BULK_ITEMS) SELECTED_TIDS.add(it["かたまり"]);
+    updateBulkUI();
+  };
+  bar.append(selAllBtn);
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.textContent = "選択解除";
+  clearBtn.onclick = () => {
+    SELECTED_TIDS.clear();
+    updateBulkUI();
+  };
+  bar.append(clearBtn);
+
+  const countSpan = document.createElement("span");
+  countSpan.id = "bulkCount";
+  countSpan.className = "bulkCount";
+  bar.append(countSpan);
+
+  // 一括適用バーのセレクト
+  const assignSel = $("bulkAssignSel");
+  const prevVal = assignSel.value;
+  assignSel.innerHTML = "";
+  const candidates = getAssignCandidates();
+  for (const cand of candidates) {
+    const opt = document.createElement("option");
+    opt.value = cand;
+    opt.textContent = cand;
+    assignSel.append(opt);
+  }
+  if (prevVal && candidates.includes(prevVal)) {
+    assignSel.value = prevVal;
+  } else if (candidates.includes("分からない")) {
+    assignSel.value = "分からない";
+  } else if (candidates.length) {
+    assignSel.value = candidates[0];
+  }
+  assignSel.onchange = updateBulkUI;
+  $("bulkApplyBtn").onclick = fixBulkChunks;
+
+  // かたまり一覧リスト
+  const listEl = $("bulkTrackList");
+  listEl.innerHTML = "";
+  const frameCount = (DATA["コマ"] || []).length;
+  for (const it of BULK_ITEMS) {
+    const tid = it["かたまり"];
+    const col = it["色"] || "#4fa3ff";
+    const row = document.createElement("div");
+    row.className = "bulkItem";
+    row.dataset.tid = String(tid);
+
+    const detailParts = [];
+    if (it["長さ"] != null) detailParts.push(`${it["長さ"]}秒`);
+    if (it["同時コマ数"] != null) detailParts.push(`同時 ${it["同時コマ数"]}コマ`);
+    else if (it["コマ数"] != null) detailParts.push(`${it["コマ数"]}コマ`);
+    const timeRange = (it["開始"] != null && it["終了"] != null) ? `${it["開始"]}〜${it["終了"]}` : "";
+    const metaText = timeRange + (detailParts.length ? `（${detailParts.join("・")}）` : "");
+
+    const label = document.createElement("label");
+    label.className = "bulkItemLabel";
+    label.innerHTML = `
+      <input type="checkbox" aria-label="かたまり ${tid} を選択">
+      <span class="badge" style="border-color:${esc(col)}"><span class="swatch" style="background:${esc(col)}"></span>仲間 ${esc(it["仲間"])}</span>
+      <span class="bulkItemTid">かたまり ${tid}</span>
+      <span class="bulkItemMeta">${esc(metaText)}</span>
+    `;
+    const cb = label.querySelector('input[type="checkbox"]');
+    cb.onchange = () => {
+      if (cb.checked) SELECTED_TIDS.add(tid);
+      else SELECTED_TIDS.delete(tid);
+      updateBulkUI();
+    };
+
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "bulkViewBtn";
+    viewBtn.textContent = "このコマを見る";
+    const repIdx = Number(it["代表idx"]);
+    if (!Number.isFinite(repIdx) || repIdx < 0 || repIdx >= frameCount) {
+      viewBtn.disabled = true;
+    } else {
+      viewBtn.onclick = () => {
+        selectFrame(repIdx);
+        $("viewerCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+    }
+
+    row.append(label, viewBtn);
+    listEl.append(row);
+  }
+
+  updateBulkUI();
+}
+
+function openZoom(src, frameArgs = null) {
+  ZOOM_FRAME_ARGS = frameArgs;
+  $("zoomToggleWrap").style.display = frameArgs ? "" : "none";
+  $("zoomShowBoxes").checked = SHOW_BOXES;
+  $("zoomImg").src = src;
+  const dlg = $("zoomDlg");
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+}
+
+function closeZoom() {
+  ZOOM_FRAME_ARGS = null;
+  const dlg = $("zoomDlg");
+  if (typeof dlg.close === "function" && dlg.open) dlg.close();
+  else dlg.removeAttribute("open");
+}
+
+$("zoomClose").onclick = closeZoom;
+$("zoomDlg").onclick = e => { if (e.target === $("zoomDlg")) closeZoom(); };
+
+function frameUrl(k, opts = {}) {
+  const gids = (DATA && DATA["仲間"] ? DATA["仲間"].map(g => g["番号"]).join(",") : GROUPS_PARAM);
+  const q = new URLSearchParams({ work: WORK, k: String(k), groups: gids, name: (DATA && DATA["名前"]) || NAME, box: SHOW_BOXES ? "1" : "0" });
+  if (opts.crop != null) q.set("crop", String(opts.crop));
+  if (opts.w != null) q.set("w", String(opts.w));
+  return "/api/clash/frame?" + q.toString();
+}
+
+function canShowPlainRef(v) {
+  return !!(v && v["k"] != null && Array.isArray(v["box"]) && v["box"].length > 0);
+}
+
+function refPhotoUrl(v) {
+  if (!SHOW_BOXES && canShowPlainRef(v)) {
+    return `/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${v["k"]}&box=${v["box"].join(",")}&mode=reg`;
+  }
+  return fileUrl(v["画像"]);
+}
+
+function setShowBoxes(on) {
+  SHOW_BOXES = !!on;
+  $("showBoxes").checked = SHOW_BOXES;
+  $("zoomShowBoxes").checked = SHOW_BOXES;
+  if (DATA && DATA["コマ"].length) {
+    selectFrame(CUR_IDX);
+    document.querySelectorAll(".thumbCard").forEach(el => {
+      const idx = +el.dataset.idx;
+      const f = DATA["コマ"][idx];
+      const im = el.querySelector("img");
+      if (f && im) im.src = frameUrl(f["k"], { w: 640 });
+    });
+  }
+  document.querySelectorAll("#refCols img").forEach(im => {
+    if (im._refDetail) im.src = refPhotoUrl(im._refDetail);
+  });
+  if (ZOOM_FRAME_ARGS) {
+    if (ZOOM_FRAME_ARGS.type === "ref") {
+      $("zoomImg").src = refPhotoUrl(ZOOM_FRAME_ARGS.detail);
+    } else {
+      $("zoomImg").src = frameUrl(ZOOM_FRAME_ARGS.k, ZOOM_FRAME_ARGS.opts);
+    }
+  }
+}
+
+$("showBoxes").onchange = () => setShowBoxes($("showBoxes").checked);
+$("zoomShowBoxes").onchange = () => setShowBoxes($("zoomShowBoxes").checked);
+
+function selectFrame(idx) {
+  if (!DATA || !DATA["コマ"].length) return;
+  CUR_IDX = Math.max(0, Math.min(DATA["コマ"].length - 1, idx));
+  const f = DATA["コマ"][CUR_IDX];
+  const colorByGid = Object.fromEntries(DATA["仲間"].map(g => [g["番号"], g["色"]]));
+
+  $("frameSlider").value = String(CUR_IDX);
+  $("prevBtn").disabled = CUR_IDX <= 0;
+  $("nextBtn").disabled = CUR_IDX >= DATA["コマ"].length - 1;
+
+  const whoHtml = f["人"].map(p => {
+    const col = colorByGid[p["仲間"]] || "#4fa3ff";
+    return `<span class="badge" style="border-color:${col}"><span class="swatch" style="background:${col}"></span>仲間 ${p["仲間"]}</span>`;
+  }).join(" ");
+  $("viewerMeta").innerHTML = `<b>${CUR_IDX + 1} / ${DATA["コマ"].length} コマ</b>　時刻 <b>${esc(f["時刻表示"])}</b>（コマ ${f["k"]}）　${whoHtml}`;
+
+  // 全体画像
+  const wrap = $("fullWrap");
+  const img = $("fullImg");
+  wrap.classList.add("loading");
+  const src = frameUrl(f["k"], { w: 1280 });
+  img.onload = () => wrap.classList.remove("loading");
+  img.onerror = () => wrap.classList.remove("loading");
+  img.src = src;
+  img.onclick = () => openZoom(frameUrl(f["k"], { w: 1920 }), { k: f["k"], opts: { w: 1920 } });
+
+  // 同じコマからの拡大比べ
+  const cropGrid = $("cropGrid");
+  cropGrid.innerHTML = "";
+  const candidates = getAssignCandidates();
+  for (const p of f["人"]) {
+    const col = colorByGid[p["仲間"]] || "#4fa3ff";
+    const cSrc = frameUrl(f["k"], { crop: p["仲間"] });
+    const curAssign = p["現在の割当"] || DATA["名前"] || "";
+    const chunkInfo = formatChunkInfo(p);
+    const hasChunk = p["かたまり"] != null;
+    const card = document.createElement("div");
+    card.className = "cropCard";
+    card.style.borderColor = col;
+    card.innerHTML = `
+      <div class="cropHead">
+        <span class="swatch" style="background:${col}"></span>
+        <span>仲間 ${p["仲間"]}${curAssign ? "（現在: " + esc(curAssign) + "）" : ""}</span>
+      </div>
+      ${hasChunk ? `<div class="cropMeta">${esc(chunkInfo)}</div>` : ""}
+      <div class="cropImgWrap"><img alt="仲間 ${p["仲間"]} の拡大"></div>
+    `;
+    const cim = card.querySelector("img");
+    cim.src = cSrc;
+    card.querySelector(".cropImgWrap").onclick = () => openZoom(cSrc, { k: f["k"], opts: { crop: p["仲間"] } });
+
+    if (hasChunk) {
+      const tid = p["かたまり"];
+      const fixArea = document.createElement("div");
+      fixArea.className = "cropFix";
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "warnBtn cropFixBtnFull";
+      removeBtn.textContent = "このかたまりを「分からない」に外す";
+      removeBtn.onclick = () => fixChunk(tid, "分からない", chunkInfo, removeBtn);
+      fixArea.append(removeBtn);
+
+      const row = document.createElement("div");
+      row.className = "cropReassignRow";
+
+      const sel = document.createElement("select");
+      sel.setAttribute("aria-label", `かたまり ${tid} の付け替え先`);
+      const ph = document.createElement("option");
+      ph.value = "";
+      ph.textContent = "付け替え先を選ぶ…";
+      sel.append(ph);
+      for (const cand of candidates) {
+        const opt = document.createElement("option");
+        opt.value = cand;
+        opt.textContent = (curAssign && cand === curAssign) ? `${cand}（現在）` : cand;
+        sel.append(opt);
+      }
+
+      const reassignBtn = document.createElement("button");
+      reassignBtn.type = "button";
+      reassignBtn.className = "main";
+      reassignBtn.textContent = "この名前に付け替える";
+      reassignBtn.disabled = true;
+      sel.onchange = () => { reassignBtn.disabled = !sel.value; };
+      reassignBtn.onclick = () => {
+        if (!sel.value) return;
+        fixChunk(tid, sel.value, chunkInfo, reassignBtn);
+      };
+
+      row.append(sel, reassignBtn);
+      fixArea.append(row);
+      card.append(fixArea);
+    }
+
+    cropGrid.append(card);
+  }
+
+  // 区間チップのハイライト
+  document.querySelectorAll(".runChip").forEach(el => {
+    const s = +el.dataset.start, e = +el.dataset.end;
+    el.classList.toggle("cur", CUR_IDX >= s && CUR_IDX <= e);
+  });
+  // サムネイルのハイライト
+  document.querySelectorAll(".thumbCard").forEach(el => {
+    el.classList.toggle("cur", +el.dataset.idx === CUR_IDX);
+  });
+}
+
+function renderAll() {
+  const groups = DATA["仲間"] || [];
+  const frames = DATA["コマ"] || [];
+  const gids = groups.map(g => g["番号"]);
+  const fixUrl = `register.html?work=${encodeURIComponent(WORK)}${gids.length ? "&focus=" + encodeURIComponent(gids.join(",")) : ""}`;
+  const homeUrl = WORK ? `home.html?work=${encodeURIComponent(WORK)}` : "index.html";
+  $("fixBtnTop").href = fixUrl;
+  $("fixBtnMid").href = fixUrl;
+  $("resolvedHomeBtn").href = homeUrl;
+  $("resolvedRegBtn").href = fixUrl;
+
+  const titleName = DATA["名前"] ? `「${DATA["名前"]}」` : "同じ名前";
+  $("pageTitle").textContent = `登録の知らせを確認：${titleName}`;
+  $("workLabel").textContent = `作品: ${WORK}`;
+  $("loadErr").textContent = "";
+
+  if (!frames.length) {
+    SELECTED_TIDS.clear();
+    BULK_ITEMS = [];
+    $("summaryCard").style.display = "none";
+    $("bulkTrackCard").style.display = "none";
+    $("viewerCard").style.display = "none";
+    $("thumbsCard").style.display = "none";
+    $("refCard").style.display = "none";
+    $("resolvedDesc").textContent = `${titleName} で同時に映っているコマはありません。登録の見本と知らせも最新の状態です。`;
+    $("resolvedCard").style.display = "";
+    return;
+  }
+
+  $("resolvedCard").style.display = "none";
+  $("summaryCard").style.display = "";
+  $("viewerCard").style.display = "";
+  $("thumbsCard").style.display = "";
+  $("refCard").style.display = "";
+
+  $("summaryTitle").textContent = `${titleName} の仲間（${gids.map(g => "仲間" + g).join("・")}）が ${DATA["総コマ数"]}コマ（${DATA["総秒数"]}秒）同時に映っています`;
+  $("summaryDesc").textContent = "同じ人が同時に2か所に映ることはないため、どれかの仲間またはかたまりは別の人です。下の拡大比べからかたまりを「分からない」に外したり付け替えたりすると、その場で自動保存・見本更新されます（登録画面で保存し直す必要はありません）。仲間ごと直す場合だけ「登録画面で名前を直す」を押してください。";
+
+  $("groupBadges").innerHTML = DATA["仲間"].map(g =>
+    `<span class="badge" style="border-color:${g["色"]}"><span class="swatch" style="background:${g["色"]}"></span>仲間 ${g["番号"]}（合計 ${g["長さ"]}秒・${g["かたまり数"]}かたまり）</span>`
+  ).join("");
+
+  $("runChips").innerHTML = DATA["区間"].map((r, i) =>
+    `<button type="button" class="runChip" data-start="${r["開始idx"]}" data-end="${r["終了idx"]}">区間${i + 1}: ${esc(r["開始表示"])}〜${esc(r["終了表示"])}（${r["コマ数"]}コマ / ${r["秒数"]}秒）</button>`
+  ).join("");
+  document.querySelectorAll(".runChip").forEach(btn => {
+    btn.onclick = () => selectFrame(+btn.dataset.start);
+  });
+
+  // かたまりをまとめて直すカード
+  renderBulkTrackCard();
+
+  // スライダー初期化
+  const sl = $("frameSlider");
+  sl.min = "0";
+  sl.max = String(DATA["コマ"].length - 1);
+  $("sliderStart").textContent = DATA["コマ"][0]["時刻表示"];
+  $("sliderEnd").textContent = DATA["コマ"][DATA["コマ"].length - 1]["時刻表示"];
+  sl.oninput = () => selectFrame(+sl.value);
+  $("prevBtn").onclick = () => selectFrame(CUR_IDX - 1);
+  $("nextBtn").onclick = () => selectFrame(CUR_IDX + 1);
+
+  // 主なコマの一覧
+  const tg = $("thumbGrid");
+  tg.innerHTML = "";
+  for (const idx of DATA["おすすめ"]) {
+    const f = DATA["コマ"][idx];
+    const who = f["人"].map(p => `仲間${p["仲間"]}`).join("・");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "thumbCard";
+    btn.dataset.idx = String(idx);
+    btn.innerHTML = `
+      <img loading="lazy" src="${frameUrl(f["k"], { w: 640 })}" alt="時刻 ${esc(f["時刻表示"])}">
+      <div class="thumbMeta">
+        <b>${esc(f["時刻表示"])}</b>（${idx + 1}/${DATA["コマ"].length}コマ・コマ${f["k"]}）<br>
+        <span class="small">同時: ${esc(who)}</span>
+      </div>
+    `;
+    btn.onclick = () => {
+      selectFrame(idx);
+      $("viewerCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    tg.append(btn);
+  }
+
+  // 代表写真の見比べ
+  const rc = $("refCols");
+  rc.innerHTML = "";
+  for (const g of DATA["仲間"]) {
+    const col = document.createElement("div");
+    col.className = "refCol";
+    col.style.borderColor = g["色"];
+    col.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;font-weight:700">
+        <span class="swatch" style="background:${g["色"]}"></span>
+        <span>仲間 ${g["番号"]}（${g["長さ"]}秒）</span>
+      </div>
+      <div class="refImgs"></div>
+    `;
+    const box = col.querySelector(".refImgs");
+    const details = (Array.isArray(g["代表詳細"]) && g["代表詳細"].length)
+      ? g["代表詳細"]
+      : (g["代表"] || []).map(rel => ({ "画像": rel }));
+    for (const v of details) {
+      const im = document.createElement("img");
+      im.loading = "lazy";
+      im._refDetail = v;
+      im.src = refPhotoUrl(v);
+      im.onclick = () => openZoom(refPhotoUrl(v), canShowPlainRef(v) ? { type: "ref", detail: v } : null);
+      box.append(im);
+    }
+    if (!box.children.length) box.innerHTML = '<span class="small">代表写真がありません</span>';
+    rc.append(col);
+  }
+
+  // 最初はおすすめ1枚目（見やすいコマ）を表示
+  selectFrame(DATA["おすすめ"].length ? DATA["おすすめ"][0] : 0);
+}
+
+window.addEventListener("keydown", e => {
+  if ($("zoomDlg").open) return;
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); selectFrame(CUR_IDX - 1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); selectFrame(CUR_IDX + 1); }
+});
+
+async function load() {
+  if (!WORK) {
+    $("loadErr").textContent = "曲が選ばれていません（編集ホームから開いてください）。";
+    return;
+  }
+  const q = new URLSearchParams({ work: WORK });
+  if (NAME) q.set("name", NAME);
+  if (GROUPS_PARAM) q.set("groups", GROUPS_PARAM);
+  const r = await fetch("/api/clash?" + q.toString(), { cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  DATA = j;
+  renderAll();
+}
+
+load().catch(e => { $("loadErr").textContent = "読み込みに失敗しました: " + e.message; });
+</script>
+</body>
+</html>

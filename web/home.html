@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>編集ホーム</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button { min-height:44px; min-width:96px; font-size:16px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 14px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:6px 8px; border-bottom:1px solid #333; text-align:left; vertical-align:middle; }
+  th { color:var(--sub); font-weight:normal; font-size:14px; }
+  .small { color:var(--sub); font-size:14px; }
+  .bar { height:14px; background:#333; border-radius:7px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; background:var(--acc); width:0; transition:width .4s; }
+  .stage { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid #333; flex-wrap:wrap; }
+  .stage.stale { background:#2a2214; border-left:4px solid var(--warn); padding-left:10px; padding-right:8px; border-radius:4px; }
+  .staleNote { color:var(--warn); font-size:14px; }
+  .staleBanner { margin:8px 0 10px; padding:10px 14px; border-radius:8px; background:#2a2214; border:1px solid var(--warn); color:#ffd27d; font-size:14px; font-weight:600; }
+  .mark { width:28px; text-align:center; font-size:18px; }
+  .stage .name { flex:1; min-width:220px; }
+  .stage .acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .pageBtn { display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border-radius:8px; border:1px solid var(--acc); background:#1e314a; color:#fff; text-decoration:none; font-size:15px; font-weight:600; }
+  .pageBtn:hover { background:#294468; }
+  .noticeBox { margin:6px 0 10px 28px; padding:10px 12px; border-radius:8px; background:#2b2314; border:1px solid #8a621c; color:#f4c56a; font-size:14px; }
+  .noticeRow { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:6px 0; border-top:1px solid #493718; }
+  .noticeRow:first-of-type { border-top:none; }
+  .noticeBtn { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border-radius:8px; border:1px solid var(--warn); background:#593d12; color:#fff; text-decoration:none; font-size:14px; font-weight:700; white-space:nowrap; }
+  .noticeBtn:hover { background:#755017; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  a { color:var(--acc); }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:8px; display:none; z-index:9; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="pageTitle">編集ホーム</h1>
+  <span id="workLabel" class="small"></span>
+  <button id="oddBtn" title="気づいたおかしな所を記録します（改善に使います）">問題を報告</button>
+</header>
+<main>
+  <section class="card" id="noWorkCard" style="display:none">
+    <h2>曲が選ばれていません</h2>
+    <p class="small">先に「曲を選ぶ」画面から編集する曲を選んでください。</p>
+    <a href="index.html"><button class="main" type="button">曲選択へ戻る</button></a>
+  </section>
+
+  <!-- 作品の進み具合 -->
+  <section class="card" id="workCard" style="display:none">
+    <h2 id="workTitle"></h2>
+    <div id="job"></div>
+    <div id="stages"></div>
+  </section>
+
+  <section class="card" id="timeCard" style="display:none">
+    <h2>かかった時間</h2>
+    <table id="times"><thead><tr><th>段階</th><th>始め</th><th>秒数</th><th>装置</th><th>コマ数</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card" id="recCard" style="display:none">
+    <h2>改善の記録（新しい順に10件）</h2>
+    <table id="recs"><thead><tr><th>日時</th><th>段階</th><th>分類</th><th>種類</th><th>時刻</th><th>メモ</th></tr></thead><tbody></tbody></table>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+// 段階の一覧（製品の流れ）。key は 設定.json の「段階」に書かれる名前
+const STAGES = [
+  { key:"0 素材", name:"0. 素材を選ぶ" },
+  { key:"1 トリミング", name:"1. 動画のトリミング（始まりと終わりを切り取る・不要ならスキップ可）", page:["trim.html", "トリミングを開く"] },
+  { key:"2 人を見つける", name:"2. 人を見つける（目安: GPU 約10分）", jobs:[["detect_people", "人物検出を実行"]] },
+  { key:"3 人の登録", name:"3. 人の登録（人物と名前を紐づける）", jobs:[["register_people", "人物候補を自動抽出"]], page:["register.html", "人物と名前を紐づける"] },
+  { key:"3.5 同じ人かの確認", name:"3.5 同じ人かの確認（判定の確認・フィードバック）", jobs:[["verify_same", "確認用画像を自動生成"]], page:["verify.html?kind=同じ人", "同一人物の確認・修正"] },
+  { key:"3.9 カメラの動き", name:"3.9 カメラの動きを測る（ズーム・ずれを自動判定。目安: 約1〜5分）", jobs:[["camera_motion", "カメラ動きを自動解析"]] },
+  { key:"4 床", name:"4. 床グリッドを合わせる", jobs:[["align_floor", "床グリッドを自動推定"]], page:["floor.html", "床グリッドを調整"] },
+  { key:"5 全員を追う", name:"5. 全員を追う（高精度は SAMURAI 使用・時間長め）", jobs:[["track_all", "自動追跡を実行（標準）", ["--samurai", "none"]], ["track_all", "自動追跡を実行（高精度）", ["--samurai", "auto"]]] },
+  { key:"5.5 自信が持てない所の確認", name:"5.5 自信が持てない所の確認（追跡結果の確認・修正）", jobs:[["verify_unsure", "要確認の画像を自動生成"], ["track_all", "修正を反映して再追跡", ["--samurai", "none", "--names-file", "決め直す.json"]]], page:["verify.html?kind=自信が持てない", "追跡結果の確認・修正"] },
+  { key:"6 フォーメーション", name:"6. フォーメーションを作る（自動仕上げ: 同一形の統合・画面外・確かさ印）", jobs:[["build_formation", "フォーメーションを自動生成"], ["polish_formation", "自動仕上げを実行"]], page:["editor.html?project=", "フォーメーション編集を開く"] },
+  { key:"7 完成動画", name:"7. 完成動画を作る（編集画面で保存後。目安: 約1分）", jobs:[["export_video", "完成動画を書き出し"]] },
+];
+
+// 段階間の直接依存グラフ（上流が更新されたら下流に「やり直し必要」を出す）
+const STAGE_DEPS = {
+  "1 トリミング": ["0 素材"],
+  "2 人を見つける": ["1 トリミング", "0 素材"],
+  "3 人の登録": ["2 人を見つける"],
+  "3.5 同じ人かの確認": ["3 人の登録", "2 人を見つける"],
+  "3.9 カメラの動き": ["1 トリミング", "0 素材"],
+  "4 床": ["3.9 カメラの動き", "1 トリミング", "0 素材"],
+  "5 全員を追う": ["3.5 同じ人かの確認", "3 人の登録", "2 人を見つける"],
+  "5.5 自信が持てない所の確認": ["5 全員を追う"],
+  "6 フォーメーション": ["5.5 自信が持てない所の確認", "5 全員を追う", "4 床", "3.9 カメラの動き"],
+  "7 完成動画": ["6 フォーメーション"],
+};
+
+// 必須の上流段階（1 トリミング・3.9 カメラの動き・3.5・5.5 のような任意/スキップ可能段階は含めない）
+const REQUIRED_UPSTREAM = new Set([
+  "0 素材",
+  "2 人を見つける",
+  "3 人の登録",
+  "4 床",
+  "5 全員を追う",
+  "6 フォーメーション",
+]);
+
+function parseDoneTime(v) {
+  if (!v || typeof v["済み"] !== "string") return null;
+  const s = v["済み"].trim();
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(s)) return null;
+  const t = Date.parse(s.replace(" ", "T"));
+  return Number.isNaN(t) ? null : t;
+}
+
+function collectUpstreams(stageKey) {
+  const seen = new Set();
+  const list = [];
+  const stack = [...(STAGE_DEPS[stageKey] || [])];
+  while (stack.length) {
+    const u = stack.shift();
+    if (seen.has(u)) continue;
+    seen.add(u);
+    list.push(u);
+    for (const p of (STAGE_DEPS[u] || [])) {
+      if (!seen.has(p)) stack.push(p);
+    }
+  }
+  return list;
+}
+
+function staleReasons(stageKey, done) {
+  if (!done) return [];
+  const st = parseDoneTime(done[stageKey]);
+  if (st == null) return [];
+  const reasons = [];
+  const added = new Set();
+  // パターンA: 推移的な上流のいずれかが、この段階より後に更新されている
+  for (const uKey of collectUpstreams(stageKey)) {
+    const ut = parseDoneTime(done[uKey]);
+    if (ut != null && ut > st && !added.has(uKey)) {
+      added.add(uKey);
+      reasons.push(uKey);
+    }
+  }
+  // パターンB: 必須の上流が done から消えている（途中段階だけでなく推移的な依存も確認）
+  for (const dKey of collectUpstreams(stageKey)) {
+    if (!REQUIRED_UPSTREAM.has(dKey)) continue;
+    const dv = done[dKey];
+    if (!dv || !dv["済み"]) {
+      const label = `${dKey}（未完了）`;
+      if (!added.has(dKey) && !added.has(label)) {
+        added.add(label);
+        reasons.push(label);
+      }
+    }
+  }
+  return reasons;
+}
+
+const WORK = new URLSearchParams(location.search).get("work");
+let timer = null;
+let BUSY = false;
+let NOTICES = [];
+
+function lockButtons(on) {
+  for (const b of document.querySelectorAll("button[data-stage]")) b.disabled = on;
+}
+
+const fmtSec = s => s == null ? "" : (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}秒` : `${s}秒`);
+
+function noticeGroups(x) {
+  if (x && x["値"] && Array.isArray(x["値"]["仲間"])) return x["値"]["仲間"];
+  const m = String((x && x["メモ"]) || "").match(/仲間\s*\[([0-9,\s]+)\]/);
+  return m ? m[1].split(",").map(s => s.trim()).filter(Boolean) : [];
+}
+
+function noticeCheckUrl(x) {
+  const q = new URLSearchParams({ work: WORK });
+  if (x["名前"]) q.set("name", x["名前"]);
+  const gs = noticeGroups(x);
+  if (gs.length) q.set("groups", gs.join(","));
+  return "clash.html?" + q.toString();
+}
+
+function pageUrl(pg) {
+  const w = encodeURIComponent(WORK);
+  if (pg.endsWith("project=")) return pg + w;
+  return pg + (pg.includes("?") ? "&" : "?") + "work=" + w;
+}
+
+async function refresh() {
+  if (!WORK) return;
+  let d;
+  try { d = await api("/api/work?work=" + encodeURIComponent(WORK)); } catch (e) { $("job").innerHTML = `<div class="err">読めませんでした: ${esc(e.message)}</div>`; return; }
+  const set = d["設定"] || {}, p = d["処理"] || {}, done = set["段階"] || {};
+  $("workTitle").textContent = WORK + (set["動画"] ? `（${set["動画"]}）` : "");
+  // いま動いている処理
+  if (p["処理"]) {
+    const pct = p["割合"] ?? 0;
+    $("job").innerHTML = `<div><b>${esc(p["処理"])}</b> ${pct}% ${esc(p["説明"])} <span class="small">${d["動いている"] ? "動いています" : (p["終わった"] ? "終わりました" : "止まっています")}</span></div>
+      <div class="bar"><div style="width:${pct}%"></div></div>` + (p["エラー"] ? `<div class="err">エラー: ${esc(p["エラー"])}</div>` : "");
+  } else $("job").innerHTML = '<div class="small">まだ処理はありません</div>';
+  // 登録の知らせ
+  try { const r = await fetch(`/projects/${encodeURIComponent(WORK)}/登録.json`, { cache: "no-store" }); NOTICES = r.ok ? ((await r.json())["知らせ"] || []) : []; } catch (e) { NOTICES = []; }
+  // 段階の一覧
+  let firstOpen = true;
+  let staleCount = 0;
+  const stageRows = STAGES.map(s => {
+    const v = done[s.key]
+      || (s.key === "1 トリミング" && done["2 人を見つける"] ? { "済み": "人を見つけるより前（そのまま）" } : null)
+      || (s.key === "3.9 カメラの動き" && done["4 床"] ? { "済み": "床より前（カメラの段が無かった頃）" } : null);
+    const reasons = v ? staleReasons(s.key, done) : [];
+    const isStale = reasons.length > 0;
+    if (isStale) staleCount++;
+    let mark = "・", note = "まだ作っていません（これから作ります）", noteCls = "small";
+    if (v) {
+      let extra = "";
+      if (s.key === "1 トリミング") {
+        if (v["そのまま"]) extra = "（トリミングなし・元のまま）";
+        else if (v["開始"] != null && v["終了"] != null) extra = `（${fmtSec(v["開始"])}〜${fmtSec(v["終了"])}、長さ ${fmtSec(v["長さ"])}）`;
+      }
+      if (isStale) {
+        mark = "🔄";
+        noteCls = "staleNote";
+        note = `⚠ やり直しが必要（前の段階「${esc(reasons.join("・"))}」が更新されました） / 前回済み ${esc(v["済み"])}${extra}`;
+      } else {
+        mark = "✅";
+        note = "済み " + esc(v["済み"]) + extra;
+      }
+    }
+    else if (firstOpen) { mark = "▶"; note = "次の段階"; firstOpen = false; }
+    const btns = (s.jobs || []).map((j, i) => `<button data-stage="${esc(s.key)}" data-i="${i}" ${d["動いている"] || BUSY ? "disabled" : ""}>${esc(j[1])}</button>`).join(" ");
+    const page = s.page ? `<a class="pageBtn" href="${pageUrl(s.page[0])}">${esc(s.page[1])}</a>` : "";
+    const warn = (s.key === "3 人の登録" && NOTICES.length) ? `<div class="noticeBox"><div style="font-weight:700;margin-bottom:4px">⚠ 登録の知らせ ${NOTICES.length} 件</div>` +
+      NOTICES.map(x => {
+        const isClash = x["種類"] === "同じ名前の仲間が同じ時刻にいる";
+        const act = isClash ? `<a class="noticeBtn" href="${esc(noticeCheckUrl(x))}">画像で確認する</a>` : "";
+        return `<div class="noticeRow"><div style="flex:1;min-width:240px">・<b>${esc(x["種類"])}</b>${x["名前"] ? "（" + esc(x["名前"]) + "）" : ""}${x["メモ"] ? ": " + esc(x["メモ"]) : ""}<br><span style="color:#d9b574">　→ ${esc(x["直し方"] || "")}</span></div>${act}</div>`;
+      }).join("") + `</div>` : "";
+    return `<div class="stage${isStale ? " stale" : ""}"><span class="mark">${mark}</span><span class="name">${s.name}<br><span class="${noteCls}">${note}</span></span><span class="acts">${btns} ${page}</span></div>` + warn;
+  }).join("");
+  const staleBanner = staleCount > 0
+    ? `<div class="staleBanner">⚠ 前の段階が更新されたため、やり直しが必要な段階が ${staleCount} 件あります（🔄 マークの段階を再実行してください）</div>`
+    : "";
+  $("stages").innerHTML = staleBanner + stageRows;
+  for (const b of $("stages").querySelectorAll("button[data-stage]")) b.onclick = () => runJob(STAGES.find(x => x.key === b.dataset.stage).jobs[+b.dataset.i]);
+  // かかった時間
+  const T = d["かかった時間"] || [];
+  $("timeCard").style.display = T.length ? "" : "none";
+  const inner = r => r["名前"] != null && r["名前"] !== "全体";
+  $("times").tBodies[0].innerHTML = T.map(r => inner(r)
+      ? `<tr class="small"><td>　└ ${esc(r["名前"])} ${esc(r["段"] || "")}</td><td>${esc(r["始め"])}</td><td>${fmtSec(r["秒数"])}</td><td>${esc(r["装置"])}</td><td>${esc(r["コマ数"])}</td></tr>`
+      : `<tr><td>${esc(r["段階"])}${r["段"] ? " " + esc(r["段"]) : ""}</td><td>${esc(r["始め"])}</td><td>${fmtSec(r["秒数"])}</td><td>${esc(r["装置"])}</td><td>${esc(r["コマ数"])}</td></tr>`).join("")
+    + (T.length > 1 ? `<tr><th>合計（内訳は除く）</th><td></td><td>${fmtSec(Math.round(T.filter(r => !inner(r)).reduce((a, r) => a + (r["秒数"] || 0), 0)))}</td><td></td><td></td></tr>` : "");
+  if (!d["動いている"] && (p["終わった"] || p["エラー"])) { loadRecords(); }
+}
+
+async function runJob(j) {
+  const [job, label, args] = j;
+  if (BUSY) return; BUSY = true; lockButtons(true);
+  try { await api("/api/job", { work:WORK, job, args:args || [] }); toast(`「${label}」を始めました`); }
+  catch (e) { toast("始められませんでした: " + e.message); }
+  finally { BUSY = false; await refresh(); }
+}
+
+async function loadRecords() {
+  if (!WORK) return;
+  try {
+    const R = (await api("/api/records?work=" + encodeURIComponent(WORK)))["記録"] || [];
+    $("recCard").style.display = R.length ? "" : "none";
+    $("recs").tBodies[0].innerHTML = R.slice(-10).reverse().map(r =>
+      `<tr><td>${esc(r["日時"])}</td><td>${esc(r["段階"])}</td><td>${esc(r["分類"])}</td><td>${esc(r["種類"])}</td><td>${esc(r["時刻"])}</td><td>${esc(r["メモ"])}</td></tr>`).join("");
+  } catch (e) {}
+}
+
+$("oddBtn").onclick = async () => {
+  if (!WORK) { toast("先に曲を選んでください"); return; }
+  const memo = prompt("おかしい所のメモ（何が、どの段階で）", ""); if (memo === null) return;
+  try { await api("/api/report", { work:WORK, "段階":"編集ホーム", "メモ":memo.trim() }); toast("記録しました"); loadRecords(); }
+  catch (e) { toast("記録できませんでした: " + e.message); }
+};
+
+if (WORK) {
+  document.title = `編集ホーム - ${WORK}`;
+  $("pageTitle").textContent = `編集ホーム：${WORK}`;
+  $("workCard").style.display = "";
+  refresh();
+  loadRecords();
+  timer = setInterval(refresh, 2000);
+} else {
+  $("noWorkCard").style.display = "";
+}
+</script>
+</body>
+</html>

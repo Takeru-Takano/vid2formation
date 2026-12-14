@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>確かめる</title>
+<!--
+  段階3.5「同じ人かの確認」と 段階5.5「自信が持てない所の確認」の画面（共通）。
+  verify.html?work=<曲>&kind=同じ人        … 同じ人かの確認の候補.json → 同じ人かの確認の答え.json → verify_same.py --apply
+  verify.html?work=<曲>&kind=自信が持てない … 自信が持てない所の候補.json → 自信が持てない所の確認の答え.json → verify_unsure.py --apply
+  &tag=_試し3.5 のように付けると試しのファイル（名前に印の付いたもの）を使う。
+  答えの形: {"<名前>": {"<id>": {"答え": "合っている" か "違う", "本当は": "<名前>" か "分からない" か "2人" か "隠れている"}}}
+  2026-12-09: 合っているに「印」: "ほぼ隠れ"（大きく隠れているが枠は本人）か "難しい"（姿勢が違うが本人と確かめた）。
+  違うでメンバーを選んだときに "本人は後ろに隠れている": true（枠は前の人に取られ、本人はその後ろ）。"隠れている" は「本人は隠れて見えない」
+  開いた人は全部の写真を書く（印を付けなかった写真は「合っている」）。開いていない人は書かない（確かめていない）。
+-->
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  header { padding:10px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:20px; margin:0; flex:1; min-width:200px; }
+  main { max-width:1200px; margin:0 auto; padding:12px 16px 120px; }
+  button { min-height:44px; min-width:44px; font-size:16px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 14px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.ok { background:#2e5d33; border-color:var(--ok); }
+  button.ng { background:#5d2e2e; border-color:var(--ng); }
+  button:disabled { opacity:.45; cursor:default; }
+  .small { color:var(--sub); font-size:14px; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
+  .tabs button { display:flex; gap:6px; align-items:center; }
+  .tabs button.cur { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc) inset; }
+  .tabs button.seen { background:#283a2b; }
+  .tabs .cnt { background:var(--ng); color:#fff; border-radius:10px; padding:0 7px; font-size:14px; }
+  .card { background:var(--card); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .bar { height:12px; background:#333; border-radius:6px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; background:var(--acc); width:0; transition:width .4s; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
+  .ph { background:var(--card); border-radius:10px; overflow:hidden; border:3px solid transparent; display:flex; flex-direction:column; }
+  .ph.bad { border-color:var(--ng); }
+  .ph .img { background:#000; height:240px; display:flex; align-items:center; justify-content:center; cursor:zoom-in; }
+  .ph img { max-width:100%; max-height:240px; display:block; }
+  .ph .info { padding:6px 8px; font-size:14px; flex:1; }
+  .ph .info b { font-size:16px; }
+  .ph .why { color:#fc9; }
+  .ph .act { padding:0 8px 8px; }
+  .ph .act button { width:100%; }
+  .bad .act button { background:#5d2e2e; border-color:var(--ng); }
+  .foot { position:fixed; left:0; right:0; bottom:0; background:#0f1115ee; padding:10px 16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; z-index:5; }
+  .foot .grow { flex:1; min-width:160px; }
+  .modal { position:fixed; inset:0; background:#0b0c0ff5; display:none; z-index:20; overflow:auto; }
+  .modal.on { display:block; }
+  .modal .box { max-width:960px; margin:0 auto; padding:14px; }
+  .modal img { max-width:100%; max-height:70vh; display:block; margin:0 auto; border-radius:6px; }
+  .choices { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .choices button { flex:1 1 140px; }
+  .choices button.sel { border-color:var(--ng); box-shadow:0 0 0 2px var(--ng) inset; }
+  .choices button.ok.sel { border-color:#81c784; box-shadow:0 0 0 2px #81c784 inset; }
+  .v-status { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:6px; font-size:13px; font-weight:700; vertical-align:middle; }
+  .v-status.ng { background:#5d2e2e; border:1px solid var(--ng); color:#ffd6d6; }
+  .v-status.ok { background:#2e5d33; border:1px solid var(--ok); color:#d8f5da; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  .retro { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin:10px 0; }
+  .retro img { width:100%; max-height:45vh; object-fit:contain; background:#000; }
+  .retro-card { border:1px solid #566; border-radius:8px; padding:10px; margin:10px 0; }
+  .retro-card select,.retro-card input { min-height:40px; font-size:16px; margin:4px; }
+  @media (max-width: 700px) { .retro { grid-template-columns:1fr; } }
+  a { color:var(--acc); }
+  #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:8px; display:none; z-index:35; }
+  .ref-toggle { display:inline-flex; align-items:center; gap:6px; font-size:15px; cursor:pointer; user-select:none; padding:6px 10px; border-radius:8px; border:1px solid #445; background:#222630; min-height:40px; }
+  .ref-toggle input { width:18px; height:18px; margin:0; accent-color:var(--acc); }
+  #refPanel { display:none; position:fixed; top:64px; right:10px; bottom:74px; width:220px; background:#14171ef2; border:1px solid #394050; border-radius:10px; padding:8px; overflow-y:auto; z-index:25; }
+  body.show-ref #refPanel { display:block; }
+  #refPanel .ref-head { font-size:13px; color:var(--sub); margin:0 0 6px 2px; display:flex; justify-content:space-between; align-items:center; }
+  #refList { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; }
+  .ref-item { background:var(--card); border-radius:8px; overflow:hidden; border:2px solid transparent; text-align:center; cursor:pointer; }
+  .ref-item.cur { border-color:var(--acc); box-shadow:0 0 0 1px var(--acc) inset; }
+  .ref-item .rimg { background:#000; height:104px; display:flex; align-items:center; justify-content:center; }
+  .ref-item img { max-width:100%; max-height:104px; display:block; object-fit:contain; }
+  .ref-item .rname { padding:3px 4px; font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (min-width: 960px) {
+    body.show-ref main { padding-right:244px; }
+    body.show-ref .modal .box { margin-right:240px; }
+  }
+  @media (max-width: 959px) {
+    #refPanel { left:8px; right:8px; top:auto; bottom:70px; width:auto; max-height:150px; padding:6px 8px; }
+    #refList { display:flex; gap:8px; overflow-x:auto; }
+    .ref-item { flex:0 0 84px; }
+    .ref-item .rimg { height:88px; }
+    .ref-item img { max-height:88px; }
+    body.show-ref main { padding-bottom:235px; }
+    body.show-ref .modal .box { padding-bottom:170px; }
+  }
+  #refZoom { position:fixed; inset:0; background:#000d; display:none; align-items:center; justify-content:center; flex-direction:column; gap:8px; z-index:30; padding:16px; cursor:zoom-out; }
+  #refZoom.on { display:flex; }
+  #refZoom img { max-width:92vw; max-height:78vh; border-radius:8px; cursor:default; }
+  #refZoom .rz-name { font-size:20px; font-weight:700; cursor:default; }
+  #refZoom .rz-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center; cursor:default; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="title">確かめる</h1>
+  <span id="workLabel" class="small"></span>
+  <label class="ref-toggle" title="余白に各メンバーの写真と名前の見本を表示します"><input type="checkbox" id="refToggle"> メンバー見本</label>
+  <label class="ref-toggle" title="チェックを外すと枠と骨組みを消して素の写真だけ表示します"><input type="checkbox" id="showOverlay" checked> 枠と骨組みを表示</label>
+  <button id="oddBtn" title="気づいたおかしな所を記録します（改善に使います）">問題を報告</button>
+</header>
+<main>
+  <div class="card" id="help"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="card" id="personHead"></div>
+  <div class="grid" id="grid"></div>
+  <section id="retroPanel" class="card" style="display:none"></section>
+  <div class="card" id="jobCard" style="display:none; margin-top:14px"><div id="job"></div></div>
+</main>
+<div class="foot">
+  <span class="grow" id="progress"></span>
+  <button id="allOk" class="ok">すべてOK（次のメンバーへ）</button>
+  <button id="saveBtn" class="main">修正を保存・反映</button>
+</div>
+
+<!-- 大きく見る・本当は誰かを選ぶ -->
+<div class="modal" id="viewer">
+  <div class="box">
+    <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap">
+      <button id="vPrev">◀</button>
+      <div style="flex:1" id="vInfo"></div>
+      <label class="ref-toggle" title="余白に各メンバーの写真と名前の見本を表示します"><input type="checkbox" id="vRefToggle"> メンバー見本</label>
+      <label class="ref-toggle" title="チェックを外すと枠と骨組みを消して素の写真だけ表示します"><input type="checkbox" id="vShowOverlay" checked> 枠と骨組みを表示</label>
+      <label class="ref-toggle" title="回答した直後に次の写真へ進みます（拡大は閉じません）"><input type="checkbox" id="vAutoNext" checked> 回答後に次へ</label>
+      <button id="vNext">▶</button>
+      <button id="vClose">閉じる</button>
+    </div>
+    <img id="vImg" alt="">
+    <div class="small" id="vWhy" style="margin-top:6px"></div>
+    <div style="margin-top:10px">この写真の枠は <b id="vName"></b> ですか？</div>
+    <div class="choices"><button id="vOk" class="ok">本人で正しい</button>
+      <button id="vOkHidden" class="ok" title="人が見ても分からないほど大きく隠れているが、枠の位置はこの人に合っている">ほぼ隠れ（枠は本人）</button>
+      <button id="vOkHard" class="ok" title="姿勢がいつもと違いすぎて判断しにくいが、確かに本人だと確かめた（正解として集める）">判別困難だが本人</button></div>
+    <div style="margin-top:8px">ちがう → 本当は:</div>
+    <label class="small" style="display:block;margin:4px 0"><input type="checkbox" id="vBehind"> 本人はこの人の後ろに隠れている（枠は前にいる人に取られている）</label>
+    <div class="choices" id="vChoices"></div>
+  </div>
+</div>
+<aside id="refPanel" aria-label="メンバー見本">
+  <div class="ref-head"><span>メンバー見本（タップで拡大）</span></div>
+  <div id="refList"></div>
+</aside>
+<div id="refZoom">
+  <img id="refZoomImg" alt="">
+  <div class="rz-name" id="refZoomName"></div>
+  <div class="rz-bar">
+    <label class="ref-toggle" id="rzOverlayLabel" title="チェックを外すと枠と骨組みを消して素の写真だけ表示します"><input type="checkbox" id="rzShowOverlay" checked> 枠と骨組みを表示</label>
+    <button id="rzClose">閉じる</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+const fmtT = t => { const m = Math.floor(t / 60), s = t - 60 * m; return `${m}:${s.toFixed(1).padStart(4, "0")}`; };
+
+// 種類ごとのファイル・処理の名前（製品/作品のファイル.md）
+const KINDS = {
+  "同じ人": { title:"3.5 同じ人かの確認", stage:"3.5 同じ人かの確認", cand:"同じ人かの確認の候補.json", answer:"同じ人かの確認の答え.json", job:"verify_same",
+             help:"名前ごとに、その人として付けた写真が並んでいます。<b>その人ではない写真</b>をタップして、本当は誰かを選んでください。全部合っていれば「全部合っている」で次の人へ。最後に「保存して反映」。" },
+  "自信が持てない": { title:"5.5 自信が持てない所の確認", stage:"5.5 自信が持てない所の確認", cand:"自信が持てない所の候補.json", answer:"自信が持てない所の確認の答え.json", job:"verify_unsure",
+             help:"追った結果のうち、自信が持てない所だけが並んでいます（緑の枠＝見えていると決めた所、黄色の枠＝隠れていると決めた所、灰色の枠＝相手の人や SAMURAI の枠）。<b>その人ではない写真</b>をタップして、本当は誰か（隠れている を含む）を選んでください。最後に「保存して反映」。" },
+};
+const OTHER = ["分からない", "2人", "隠れている"];
+const OTHER_LABEL = { "分からない": "判別不能", "2人": "2人重複", "隠れている": "本人は完全に隠れている" };
+const MARK_LABEL = { "ほぼ隠れ": "ほぼ隠れ（枠は本人）", "難しい": "判別困難だが本人" };
+const Q = new URLSearchParams(location.search);
+const WORK = Q.get("work"), KIND = KINDS[Q.get("kind") || "同じ人"] ? (Q.get("kind") || "同じ人") : null, TAG = Q.get("tag") || "";
+const K = KINDS[KIND] || KINDS["同じ人"];
+// 試しの印をファイル名に入れる（verify_utils.py の tagged と同じ）
+const tagged = name => !TAG ? name : (name.endsWith("の答え.json") ? name.slice(0, -"の答え.json".length) + TAG + "の答え.json" : name.replace(/\.json$/, TAG + ".json"));
+const fileUrl = rel => "/projects/" + encodeURIComponent(WORK) + "/" + rel.split("/").map(encodeURIComponent).join("/");
+const DRAFT = `確かめる:${WORK}:${KIND}:${TAG}`;
+
+let C = null;          // 候補
+let NAMES = [];        // [[名前, 絵文字]]
+let ANS = {};          // {名前: {id: {答え, 本当は}}}
+let SEEN = new Set();  // 開いた人（答えに書く人）
+let RETRO = {};        // {id:{状態,理由,再出現}}
+let cur = null;        // いまの名前
+let vi = -1;           // 大きく見ている写真の番号
+let REF = {};          // メンバー見本: {名前: { img, k, box, mode }}
+let SHOW_OVERLAY = true;  // 枠と骨組みを表示（既定 ON）
+let refZoomMember = null; // 見本拡大中のメンバー名
+const REF_PREF = "確かめる:showRef";
+
+function candPhotoUrl(c) {
+  if (!c || !c["画像"]) return "";
+  if (!SHOW_OVERLAY && c.k != null && Array.isArray(c.box) && c.box.length >= 4) {
+    return `/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${encodeURIComponent(c.k)}&box=${c.box.join(",")}&mode=check`;
+  }
+  return fileUrl(c["画像"]);
+}
+function refPhotoUrl(ref) {
+  if (!ref) return "";
+  const img = typeof ref === "string" ? ref : ref.img;
+  if (!img) return "";
+  if (!SHOW_OVERLAY && typeof ref === "object" && ref.k != null && Array.isArray(ref.box) && ref.box.length >= 4) {
+    const mode = ref.mode || "reg";
+    return `/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${encodeURIComponent(ref.k)}&box=${ref.box.join(",")}&mode=${mode}`;
+  }
+  return fileUrl(img);
+}
+function setShowOverlay(on) {
+  SHOW_OVERLAY = !!on;
+  for (const id of ["showOverlay", "vShowOverlay", "rzShowOverlay"]) {
+    if ($(id)) $(id).checked = SHOW_OVERLAY;
+  }
+  const L = cur ? photos(cur) : [];
+  $("grid").querySelectorAll(".ph").forEach(el => {
+    const c = L[+el.dataset.i];
+    const img = el.querySelector(".img img");
+    if (c && img) img.src = candPhotoUrl(c);
+  });
+  if (vi >= 0 && L[vi]) {
+    const next = candPhotoUrl(L[vi]);
+    if ($("vImg").getAttribute("src") !== next) $("vImg").src = next;
+  }
+  $("refList").querySelectorAll(".ref-item").forEach(el => {
+    const ref = REF[el.dataset.n];
+    const img = el.querySelector("img");
+    if (ref && img) img.src = refPhotoUrl(ref);
+  });
+  if ($("refZoom").classList.contains("on") && refZoomMember && REF[refZoomMember]) {
+    const next = refPhotoUrl(REF[refZoomMember]);
+    if ($("refZoomImg").getAttribute("src") !== next) $("refZoomImg").src = next;
+  }
+}
+function closeRefZoom() {
+  $("refZoom").classList.remove("on");
+  refZoomMember = null;
+}
+function initOverlayToggle() {
+  for (const id of ["showOverlay", "vShowOverlay", "rzShowOverlay"]) {
+    if ($(id)) {
+      $(id).checked = SHOW_OVERLAY;
+      $(id).onchange = e => setShowOverlay(e.target.checked);
+    }
+  }
+  if ($("rzOverlayLabel")) $("rzOverlayLabel").onclick = e => e.stopPropagation();
+}
+
+function setRefVisible(on) {
+  document.body.classList.toggle("show-ref", !!on);
+  if ($("refToggle")) $("refToggle").checked = !!on;
+  if ($("vRefToggle")) $("vRefToggle").checked = !!on;
+  try { localStorage.setItem(REF_PREF, on ? "1" : "0"); } catch (e) {}
+}
+function initRefToggle() {
+  let saved = true;
+  try { const v = localStorage.getItem(REF_PREF); if (v === "0") saved = false; } catch (e) {}
+  setRefVisible(saved);
+  $("refToggle").onchange = e => setRefVisible(e.target.checked);
+  $("vRefToggle").onchange = e => setRefVisible(e.target.checked);
+  $("refZoom").onclick = e => { if (e.target === $("refZoom")) closeRefZoom(); };
+  if ($("rzClose")) $("rzClose").onclick = e => { e.stopPropagation(); closeRefZoom(); };
+}
+
+async function loadRefPhotos() {
+  // 登録.json（なければ登録の答え.json）と登録の候補.json から各メンバーの代表的な1枚を取得
+  REF = {};
+  try {
+    const [rc, rr, ra] = await Promise.all([
+      fetch(fileUrl("登録の候補.json") + "?t=" + Date.now(), { cache:"no-store" }),
+      fetch(fileUrl("登録.json") + "?t=" + Date.now(), { cache:"no-store" }),
+      fetch(fileUrl("登録の答え.json") + "?t=" + Date.now(), { cache:"no-store" }),
+    ]);
+    if (rc.ok) {
+      const cand = await rc.json();
+      const byGroup = new Map();
+      for (const g of (cand["仲間"] || [])) {
+        const rep = (g["代表"] || []).find(x => x && x["画像"]);
+        if (rep) byGroup.set(Number(g["番号"]), { img: rep["画像"], k: rep.k, box: rep.box, mode: "reg", len: Number(g["長さ"] || 0) });
+      }
+      if (rr.ok) {
+        const reg = await rr.json();
+        for (const [n, gids] of Object.entries(reg["名前"] || {})) {
+          const list = (gids || []).map(id => byGroup.get(Number(id))).filter(Boolean).sort((a, b) => b.len - a.len);
+          if (list.length) REF[n] = { img: list[0].img, k: list[0].k, box: list[0].box, mode: "reg" };
+        }
+      }
+      if (ra.ok) {
+        const ans = await ra.json();
+        const tmp = {};
+        for (const [gid, n] of Object.entries(ans["仲間"] || {})) {
+          if (!n || REF[n]) continue;
+          const info = byGroup.get(Number(gid));
+          if (info && (!tmp[n] || info.len > tmp[n].len)) tmp[n] = info;
+        }
+        for (const [n, info] of Object.entries(tmp)) REF[n] = { img: info.img, k: info.k, box: info.box, mode: "reg" };
+      }
+    }
+  } catch (e) {}
+  // 足りないメンバーは確認候補の最初の1枚で補う
+  for (const [n] of NAMES) {
+    if (REF[n]) continue;
+    const p = photos(n).find(x => x && x["画像"]);
+    if (p) REF[n] = { img: p["画像"], k: p.k, box: p.box, mode: "check" };
+  }
+  renderRefPanel();
+}
+
+function renderRefPanel() {
+  const list = $("refList");
+  if (!list) return;
+  const members = NAMES.filter(v => v && v[0]);
+  if (!members.length) { list.innerHTML = '<div class="small">見本なし</div>'; return; }
+  list.innerHTML = members.map(([n, em]) => {
+    const ref = REF[n];
+    const url = refPhotoUrl(ref);
+    return `<div class="ref-item ${n === cur ? "cur" : ""}" data-n="${esc(n)}" title="${esc(n)} の見本を拡大">
+      <div class="rimg">${url ? `<img loading="lazy" src="${esc(url)}" alt="${esc(n)}">` : '<span class="small">写真なし</span>'}</div>
+      <div class="rname">${esc(em ? em + " " + n : n)}</div>
+    </div>`;
+  }).join("");
+  list.querySelectorAll(".ref-item").forEach(el => {
+    el.onclick = () => {
+      const n = el.dataset.n, ref = REF[n];
+      const url = refPhotoUrl(ref);
+      if (!url) return;
+      refZoomMember = n;
+      $("refZoomImg").src = url;
+      $("refZoomName").textContent = (emoji(n) ? emoji(n) + " " : "") + n;
+      $("refZoom").classList.add("on");
+    };
+  });
+}
+
+function emoji(n) { const x = NAMES.find(v => v[0] === n); return x ? x[1] : ""; }
+function photos(n) { return (C && C["人"][n]) || []; }
+function marks(n) { return Object.values(ANS[n] || {}).filter(a => a["答え"] === "違う").length; }
+function totalMarks() { return Object.keys(ANS).reduce((s, n) => s + marks(n), 0); }
+function saveDraft() { try { localStorage.setItem(DRAFT, JSON.stringify({ ans:ANS, retro:RETRO, seen:[...SEEN], cur, at:Date.now() })); } catch (e) {} }
+
+async function load() {
+  if (!WORK) { $("help").innerHTML = '<div class="err">作品が選ばれていません（?work=曲&kind=同じ人 で開きます）</div>'; return; }
+  if (!KIND) { $("help").innerHTML = '<div class="err">kind は 同じ人 か 自信が持てない です</div>'; return; }
+  document.title = K.title + " - " + WORK; $("title").textContent = K.title + (TAG ? `（試し ${TAG}）` : "");
+  $("workLabel").textContent = "作品: " + WORK; if ($("backTop")) $("backTop").href = "home.html?work=" + encodeURIComponent(WORK); $("help").innerHTML = K.help;
+  const r = await fetch(fileUrl(tagged(K.cand)) + "?t=" + Date.now(), { cache:"no-store" });
+  if (!r.ok) { $("help").innerHTML += `<div class="err">候補がまだありません（${esc(tagged(K.cand))}）。前の段階の処理を先に動かしてください。</div>`; return; }
+  C = await r.json();
+  const names = Object.keys(C["人"] || {});
+  NAMES = (C["名前の候補"] || []).filter(v => v && v[0]);
+  try { const st = await (await fetch(fileUrl("設定.json") + "?t=" + Date.now(), { cache:"no-store" })).json();  // 2026-12-09: 絵文字なしの作品は名前だけ
+    if (st["絵文字"] === false) NAMES = NAMES.map(v => [v[0], ""]); } catch (e) {}
+  for (const n of names) if (!NAMES.find(v => v[0] === n)) NAMES.push([n, ""]);
+  // 前に保存した答え → その上に下書き（保存していない続き）
+  const ra = await fetch(fileUrl(tagged(K.answer)) + "?t=" + Date.now(), { cache:"no-store" });
+  if (ra.ok) {
+    try { const old = await ra.json(); for (const n of Object.keys(old)) if (C["人"][n]) { ANS[n] = old[n]; SEEN.add(n); }
+      RETRO = old["遡り訂正"] || {}; } catch (e) {}
+    if (SEEN.size) toast(`前に保存した答えから続けます（${SEEN.size}人ぶん）`);
+  }
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT) || "null");
+    if (d && d.ans) { for (const n of Object.keys(d.ans)) if (C["人"][n]) ANS[n] = d.ans[n]; RETRO = d.retro || RETRO; (d.seen || []).forEach(n => C["人"][n] && SEEN.add(n)); if (d.cur && C["人"][d.cur]) cur = d.cur; toast("保存していない続きから始めます"); }
+  } catch (e) {}
+  if (!cur) cur = names.find(n => !SEEN.has(n)) || names[0];
+  initRefToggle();
+  initOverlayToggle();
+  await loadRefPhotos();
+  open(cur);
+}
+
+function open(n) {
+  cur = n; SEEN.add(n); ANS[n] = ANS[n] || {};
+  renderTabs(); renderPerson(); renderProgress(); renderRefPanel(); saveDraft(); window.scrollTo(0, 0);
+  renderRetro();
+}
+
+function renderRetro() {
+  const panel = $("retroPanel"), list = (C && C["遡り確認"] || []).filter(c => c["名前"] === cur);
+  if (KIND !== "自信が持てない" || !list.length) { panel.style.display="none"; return; }
+  panel.style.display="";
+  panel.innerHTML = `<h2>隠れ・画面外の前後を比べる</h2><p class="small">再出現した人が予想位置と違うとき、欠落区間の状態を訂正します。判断できない場合は「見失い」を選べます。確かな目撃コマを含めず、訂正したい欠落区間だけを指定してください。範囲は秒単位です。</p>` + list.map(c => {
+    const a = RETRO[c.id] || {}; const pre = c["前"], post = c["後"], opts = c["再出現候補"] || [], pred = c["AIの予測"];
+    const photoUrl = (ref, withDetectedPerson=true) => `/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${ref.k}&box=${ref.box.join(",")}&mode=check&overlay=1${withDetectedPerson && ref.j != null ? `&j=${ref.j}` : ""}`;
+    const predictionHtml = pred ? `<div>AIの予測位置 ${fmtT(pred.t)}<img loading="lazy" src="${photoUrl(pred, false)}"><span class="small">予測枠。対象の実検出がないコマでは骨組みはありません。</span></div>` : `<div class="small">画面外区間のため、AIの隠れ枠予測はありません。</div>`;
+    return `<div class="retro-card"><b>${esc(c["名前"])}・${fmtT(c.t0)}〜${fmtT(c.t1)}（${esc(c["状態"])}）</b><div class="retro"><div>隠れる前 ${fmtT(pre.t)}<img loading="lazy" src="${photoUrl(pre)}"></div>${predictionHtml}<div>再出現 ${fmtT(post.t)}<img id="retro-img-${esc(c.id)}" loading="lazy" src="${photoUrl(post)}"></div></div>
+      <label>区間開始（最初に状態を訂正するコマ） <input data-id="${esc(c.id)}" data-key="t0" type="number" step="0.001" value="${a.t0 ?? c.t0}"></label>
+      <label>終了 <input data-id="${esc(c.id)}" data-key="t1" type="number" step="0.001" value="${a.t1 ?? c.t1}"></label>
+      <label>状態 <select data-id="${esc(c.id)}" data-key="状態"><option value="">未判断</option>${["隠れている","見失い","画面の外"].map(s=>`<option ${a.状態===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label>再出現候補 <select data-id="${esc(c.id)}" data-key="再出現"><option value="">指定なし</option>${opts.map(o=>`<option value="${o.j}" ${a.再出現 && Number(a.再出現.j)===o.j?"selected":""}>候補 ${o.j}${o.j===post.j?"（予測）":""}</option>`).join("")}</select></label>
+      <label>理由 <input data-id="${esc(c.id)}" data-key="理由" value="${esc(a.理由 || "")}" placeholder="例: その後ろにはいなかった"></label>
+      <p class="small">前候補 ${pre.j} → 再出現候補 ${post.j}。画面外と選ぶときは、端からその時間内に届くかも映像で確認してください。</p></div>`;
+  }).join("");
+  panel.querySelectorAll("[data-id]").forEach(el => el.onchange = () => {
+    const a = RETRO[el.dataset.id] ||= {}; const key=el.dataset.key;
+    if (key === "再出現") { const c=list.find(c=>c.id===el.dataset.id); a[key] = el.value ? {t:Number(c.後.t), j:Number(el.value)} : null;
+      const opt=(c["再出現候補"]||[]).find(o=>String(o.j)===el.value); const img=$("retro-img-"+c.id);
+      if (opt && img) img.src=`/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${c["後"].k}&box=${opt.box.join(",")}&mode=check&overlay=1&j=${opt.j}`; }
+    else if (el.type === "number") a[key]=Number(el.value); else a[key]=el.value;
+    saveDraft();
+  });
+}
+
+function renderTabs() {
+  $("tabs").innerHTML = Object.keys(C["人"]).map(n => {
+    const m = marks(n);
+    return `<button data-n="${esc(n)}" class="${n === cur ? "cur" : ""} ${SEEN.has(n) ? "seen" : ""}">${esc(emoji(n))} ${esc(n)}${SEEN.has(n) && n !== cur ? " ✓" : ""}${m ? ` <span class="cnt">${m}</span>` : ""}</button>`;
+  }).join("");
+  $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => open(b.dataset.n));
+}
+
+function renderPerson() {
+  const L = photos(cur);
+  $("personHead").innerHTML = `<b style="font-size:20px">${esc(emoji(cur))} ${esc(cur)}</b> <span class="small">${L.length}枚。その人ではない写真をタップしてください。</span>`;
+  $("grid").innerHTML = L.map((c, i) => {
+    const a = (ANS[cur] || {})[c.id]; const bad = a && a["答え"] === "違う";
+    const st = KIND === "自信が持てない" ? `<div class="small">${esc(c["種類"] || "")}・${esc(c["状態"] || "")}</div>` : "";
+    return `<div class="ph ${bad ? "bad" : ""}" data-i="${i}">
+      <div class="img">${c["画像"] ? `<img loading="lazy" src="${esc(candPhotoUrl(c))}" alt="">` : '<span class="small">写真なし</span>'}</div>
+      <div class="info"><b>${fmtT(c.t)}</b> ${st}<div class="why">${esc(c["理由"] || "")}</div></div>
+      <div class="act"><button data-i="${i}">${bad ? "修正済: " + esc(OTHER_LABEL[a["本当は"]] || a["本当は"]) + (a["本人は後ろに隠れている"] ? "（本人はその後ろ）" : "")
+        : a && a["印"] ? "確認済: " + esc(MARK_LABEL[a["印"]] || a["印"]) : "誤りを修正"}</button></div></div>`;
+  }).join("");
+  $("grid").querySelectorAll(".img").forEach(el => el.onclick = () => view(+el.parentNode.dataset.i));
+  $("grid").querySelectorAll(".act button").forEach(b => b.onclick = () => view(+b.dataset.i));
+  const m = marks(cur);
+  $("allOk").textContent = m ? `次のメンバーへ（修正 ${m}）` : "すべてOK（次のメンバーへ）";
+}
+
+function renderProgress() {
+  const names = Object.keys(C["人"]); const k = names.indexOf(cur) + 1;
+  $("progress").innerHTML = `${k} / ${names.length}人目 ・ 見た人 ${SEEN.size}人 ・ 印 ${totalMarks()}枚`;
+}
+
+function view(i) {
+  const L = photos(cur); if (i < 0 || i >= L.length) return;
+  vi = i; const c = L[i]; const a = (ANS[cur] || {})[c.id];
+  const url = candPhotoUrl(c);
+  if ($("vImg").getAttribute("src") !== url) $("vImg").src = url;
+  const bad = a && a["答え"] === "違う";
+  const statusHtml = bad
+    ? `<span class="v-status ng">修正済: ${esc(OTHER_LABEL[a["本当は"]] || a["本当は"])}${a["本人は後ろに隠れている"] ? "（本人はその後ろ）" : ""}</span>`
+    : (a && a["印"] ? `<span class="v-status ok">確認済: ${esc(MARK_LABEL[a["印"]] || a["印"])}</span>` : "");
+  $("vInfo").innerHTML = `<b>${i + 1} / ${L.length}</b> ・ ${fmtT(c.t)}${statusHtml}`;
+  $("vWhy").textContent = (c["理由"] || "") + (c["状態"] ? `（${c["状態"]}）` : "");
+  $("vName").textContent = `${emoji(cur)} ${cur}`;
+  const opts = NAMES.filter(v => v[0] !== cur).map(v => [v[0], `${v[1]} ${v[0]}`]).concat(OTHER.map(o => [o, OTHER_LABEL[o] || o]));
+  $("vBehind").checked = !!(a && a["本人は後ろに隠れている"]);
+  $("vOkHidden").classList.toggle("sel", !!(a && !bad && a["印"] === "ほぼ隠れ"));
+  $("vOkHard").classList.toggle("sel", !!(a && !bad && a["印"] === "難しい"));
+  $("vChoices").innerHTML = opts.map(([v, label]) =>
+    `<button data-v="${esc(v)}" class="${bad && a["本当は"] === v ? "sel" : ""}">${esc(label)}</button>`).join("");
+  $("vChoices").querySelectorAll("button").forEach(b => b.onclick = () => answer(c, "違う", b.dataset.v));
+  $("vOk").onclick = () => answer(c, "合っている");
+  $("vOkHidden").onclick = () => answer(c, "合っている", null, "ほぼ隠れ");
+  $("vOkHard").onclick = () => answer(c, "合っている", null, "難しい");
+  const viewer = $("viewer");
+  viewer.classList.add("on");
+  viewer.scrollTop = 0; // 閉じる前のモーダル内スクロールを次の拡大表示へ持ち越さない
+}
+
+function answer(c, kind, real, mark) {
+  ANS[cur] = ANS[cur] || {};
+  const behind = kind === "違う" && $("vBehind").checked && NAMES.some(v => v[0] === real);  // 前の人（メンバー）を選んだときだけ
+  if (kind === "違う") ANS[cur][c.id] = Object.assign({ "答え":"違う", "本当は":real }, behind ? { "本人は後ろに隠れている": true } : {});
+  else if (mark) ANS[cur][c.id] = { "答え":"合っている", "印":mark };
+  else delete ANS[cur][c.id];   // 書き出すときに「合っている」で埋める
+  saveDraft(); renderPerson(); renderTabs(); renderProgress();
+  if ($("vAutoNext") && $("vAutoNext").checked) {
+    if (vi + 1 < photos(cur).length) view(vi + 1);
+    else { view(vi); toast("このメンバーの最後の写真です"); }
+  } else {
+    view(vi);
+  }
+}
+function closeView() { const viewer = $("viewer"); viewer.scrollTop = 0; viewer.classList.remove("on"); vi = -1; }
+$("vClose").onclick = closeView;
+$("vPrev").onclick = () => view(vi - 1);
+$("vNext").onclick = () => view(vi + 1);
+$("viewer").onclick = e => { if (e.target === $("viewer")) closeView(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("refZoom").classList.contains("on")) { closeRefZoom(); return; }
+  if (vi < 0) return;
+  if (e.key === "Escape") closeView(); else if (e.key === "ArrowLeft") view(vi - 1); else if (e.key === "ArrowRight") view(vi + 1);
+});
+
+$("allOk").onclick = () => {
+  const names = Object.keys(C["人"]); SEEN.add(cur);
+  const next = names.slice(names.indexOf(cur) + 1).concat(names).find(n => !SEEN.has(n));
+  if (next) open(next); else { renderTabs(); renderProgress(); saveDraft(); toast("全員見ました。「保存して反映」を押してください"); }
+};
+
+function answerData() {
+  const out = {};
+  for (const n of Object.keys(C["人"])) {
+    if (!SEEN.has(n)) continue;   // 開いていない人は書かない（確かめていない）
+    out[n] = {};
+    for (const c of photos(n)) {
+      const a = (ANS[n] || {})[c.id];
+      out[n][c.id] = a && a["答え"] === "違う" ? Object.assign({ "答え":"違う", "本当は":a["本当は"] || "分からない" }, a["本人は後ろに隠れている"] ? { "本人は後ろに隠れている": true } : {})
+        : Object.assign({ "答え":"合っている" }, a && a["印"] ? { "印": a["印"] } : {});
+    }
+  }
+  if (KIND === "自信が持てない") out["遡り訂正"] = Object.fromEntries(Object.entries(RETRO).filter(([,a])=>a.状態));
+  return out;
+}
+
+$("saveBtn").onclick = async () => {
+  const names = Object.keys(C["人"]); const notSeen = names.filter(n => !SEEN.has(n));
+  if (notSeen.length && !confirm(`まだ見ていない人がいます（${notSeen.join("・")}）。見た人だけ保存して反映しますか？`)) return;
+  const args = ["--apply"].concat(TAG ? ["--tag", TAG] : []);
+  $("saveBtn").disabled = true; $("jobCard").style.display = ""; $("job").innerHTML = "保存しています…";
+  try {
+    await api("/api/work/save", { work:WORK, name:tagged(K.answer), data:answerData() });
+    try { localStorage.removeItem(DRAFT); } catch (e) {}
+    await api("/api/job", { work:WORK, job:K.job, args });
+    $("job").innerHTML = "反映しています…"; watch();
+  } catch (e) { $("job").innerHTML = `<div class="err">できませんでした: ${esc(e.message)}</div>`; $("saveBtn").disabled = false; }
+};
+
+// 処理が終わるまで 2秒おきに見る
+async function watch() {
+  let d;
+  try { d = await api("/api/work?work=" + encodeURIComponent(WORK)); }
+  catch (e) { $("job").innerHTML = `<div class="err">読めませんでした: ${esc(e.message)}</div>`; setTimeout(watch, 2000); return; }
+  const p = d["処理"] || {}; const mine = p["処理"] === K.job;
+  if (d["動いている"]) {
+    const pct = mine ? (p["割合"] ?? 0) : 0;
+    $("job").innerHTML = `<div><b>${esc(K.job)}</b> ${pct}% ${esc(mine ? p["説明"] : "動いています")}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
+    setTimeout(watch, 2000); return;
+  }
+  $("saveBtn").disabled = false;
+  if (mine && p["エラー"]) { $("job").innerHTML = `<div class="err">反映できませんでした: ${esc(p["エラー"])}</div>`; toast("反映できませんでした"); return; }
+  const msg = mine ? p["説明"] : "終わりました";
+  $("job").innerHTML = `<div>✅ 反映しました: ${esc(msg)}</div><p><a href="home.html?work=${encodeURIComponent(WORK)}">編集ホームに戻る</a></p>`;
+  toast("反映しました");
+}
+
+$("oddBtn").onclick = async () => {
+  if (!WORK) { toast("作品が選ばれていません"); return; }
+  const c = vi >= 0 ? photos(cur)[vi] : null;
+  const memo = prompt("おかしい所のメモ（何が、どの写真で）", c ? `${fmtT(c.t)} ${c.id} ` : ""); if (memo === null) return;
+  try { await api("/api/report", { work:WORK, "段階":K.stage, "時刻":c ? c.t : null, "名前":cur, "メモ":memo.trim() }); toast("記録しました"); }
+  catch (e) { toast("記録できませんでした: " + e.message); }
+};
+
+load().catch(e => { $("help").innerHTML += `<div class="err">読めませんでした: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. 動画のトリミング</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:1040px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button { min-height:44px; min-width:52px; font-size:15px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 12px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:bold; }
+  button.ok { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:bold; }
+  button.warn { background:#6d4c00; border-color:var(--warn); color:#fff; }
+  button.on { background:#2b5d96; border-color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  input[type=text] { min-height:44px; font-size:18px; width:120px; padding:0 10px; border-radius:8px; border:1px solid #556; background:#14161b; color:var(--fg); text-align:center; font-variant-numeric:tabular-nums; }
+  .small { color:var(--sub); font-size:14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .warnBox { background:#4a3500; border:1px solid var(--warn); border-radius:8px; padding:10px 14px; margin-bottom:14px; color:#ffe082; display:none; }
+  .videoWrap { background:#000; border-radius:8px; overflow:hidden; text-align:center; }
+  video { width:100%; max-height:54vh; display:block; margin:0 auto; background:#000; }
+
+  /* 範囲タイムラインバー */
+  .tlWrap { position:relative; height:52px; margin:12px 0 6px; user-select:none; touch-action:none; cursor:pointer; }
+  .tlTrack { position:absolute; left:0; right:0; top:20px; height:12px; background:#333; border-radius:6px; }
+  .tlSel { position:absolute; top:20px; height:12px; background:var(--acc); border-radius:6px; opacity:.85; }
+  .tlCur { position:absolute; top:10px; width:3px; height:32px; background:#fff; border-radius:2px; transform:translateX(-50%); pointer-events:none; box-shadow:0 0 4px #000; }
+  .tlHandle { position:absolute; top:6px; width:24px; height:40px; border-radius:6px; transform:translateX(-50%); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:bold; color:#fff; cursor:ew-resize; box-shadow:0 2px 6px #000a; }
+  .tlHandle.start { background:#2e7d32; border:2px solid #81c784; }
+  .tlHandle.end { background:#c62828; border:2px solid #ef9a9a; }
+
+  .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; margin-top:8px; }
+  .box { background:#1a1d23; border-radius:8px; padding:12px; border:1px solid #333; }
+  .box h3 { margin:0 0 8px; font-size:16px; display:flex; align-items:center; gap:8px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:13px; color:#fff; }
+  .badge.start { background:#2e7d32; }
+  .badge.end { background:#c62828; }
+
+  .summary { background:#1a1d23; border-radius:8px; padding:10px 14px; margin:12px 0; font-size:16px; }
+  .bar { height:14px; background:#333; border-radius:7px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; background:var(--acc); width:0; transition:width .3s; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  a { color:var(--acc); }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000d; padding:10px 16px; border-radius:8px; display:none; z-index:9; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>1. 動画のトリミング</h1>
+  <span id="workLabel" class="small"></span>
+  <button id="oddBtn" title="気づいたおかしな所を記録します（改善に使います）">問題を報告</button>
+</header>
+<main>
+  <div id="afterStage2Warn" class="warnBox">
+    ⚠ この作品はすでに「2. 人を見つける」が終わっています。トリミングして動画の始まりや長さを変えると時刻がずれるため、2 以降を作り直す必要があります。
+  </div>
+
+  <section class="card">
+    <div class="small" style="margin-bottom:8px">
+      ダンスの始まりと終わりの時間を指定して、前後の余計な部分を切り取れます（元の反転動画は消えずに残るので、やり直しもできます）。不要なら下の「トリミングせず元のまま進む」を押してください。
+    </div>
+    <div class="videoWrap">
+      <video id="vid" controls playsinline preload="metadata"></video>
+    </div>
+
+    <!-- 範囲タイムラインバー -->
+    <div class="tlWrap" id="tl" title="バーをクリックすると再生位置が動きます。緑（始まり）・赤（終わり）のつまみをドラッグして範囲を調整できます">
+      <div class="tlTrack"></div>
+      <div class="tlSel" id="tlSel"></div>
+      <div class="tlCur" id="tlCur"></div>
+      <div class="tlHandle start" id="hStart" title="始まり（ドラッグで調整）">始</div>
+      <div class="tlHandle end" id="hEnd" title="終わり（ドラッグで調整）">終</div>
+    </div>
+
+    <div class="row" style="justify-content:space-between">
+      <div class="row" style="margin:0">
+        <button data-seek="-5">−5秒</button>
+        <button data-seek="-1">−1秒</button>
+        <button data-seek="-0.1">−0.1秒</button>
+        <button id="playBtn" class="main">▶ 再生</button>
+        <button data-seek="0.1">+0.1秒</button>
+        <button data-seek="1">+1秒</button>
+        <button data-seek="5">+5秒</button>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="rateBtn" title="再生速度を 0.5倍 / 1倍 で切り替えます">速度 1.0x</button>
+        <b id="curTime" style="font-variant-numeric:tabular-nums; min-width:92px; text-align:right">0:00.0</b>
+      </div>
+    </div>
+    <div class="small">キーボード: Space 再生/停止、I 始まりに設定、O 終わりに設定、←/→ ±0.1秒（Shift で ±1秒）</div>
+  </section>
+
+  <section class="card">
+    <h2>始まりと終わりの時間</h2>
+    <div class="cols">
+      <div class="box">
+        <h3><span class="badge start">始まり</span> 開始時間</h3>
+        <div class="row">
+          <button id="setStartNow" class="main">現在位置を開始点に (I)</button>
+        </div>
+        <div class="row">
+          <button data-adj="start" data-d="-1">−1秒</button>
+          <button data-adj="start" data-d="-0.1">−0.1</button>
+          <input type="text" id="startInp" value="0:00.0" aria-label="始まりの時間">
+          <button data-adj="start" data-d="0.1">+0.1</button>
+          <button data-adj="start" data-d="1">+1秒</button>
+        </div>
+        <div class="row">
+          <button id="previewStart">開始点からプレビュー</button>
+          <button id="startZero">先頭にリセット</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <h3><span class="badge end">終わり</span> 終了時間</h3>
+        <div class="row">
+          <button id="setEndNow" class="main">現在位置を終了点に (O)</button>
+        </div>
+        <div class="row">
+          <button data-adj="end" data-d="-1">−1秒</button>
+          <button data-adj="end" data-d="-0.1">−0.1</button>
+          <input type="text" id="endInp" value="0:00.0" aria-label="終わりの時間">
+          <button data-adj="end" data-d="0.1">+0.1</button>
+          <button data-adj="end" data-d="1">+1秒</button>
+        </div>
+        <div class="row">
+          <button id="previewEnd">終了3秒前からプレビュー</button>
+          <button id="endMax">末尾にリセット</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="summary" id="summary">動画を読み込んでいます…</div>
+
+    <div class="row">
+      <button id="runBtn" class="main">トリミングを実行</button>
+      <button id="skipBtn">トリミングをスキップ</button>
+      <button id="resetBtn" class="warn" style="display:none">元の動画に戻す</button>
+      <a href="home.html" id="nextLink" style="display:none; margin-left:auto"><button class="ok" type="button">編集ホームへ戻る →</button></a>
+    </div>
+    <div id="job" style="margin-top:10px"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+const WORK = new URLSearchParams(location.search).get("work");
+const vid = $("vid");
+let DUR = 0;        // 元の動画の長さ（秒）
+let START = 0;      // 始まり（秒）
+let END = 0;        // 終わり（秒）
+let BUSY = false;
+let HAS_STAGE2 = false;
+let STOP_AT_END = false;
+let pollTimer = null;
+
+function fmtTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(1).padStart(4, "0");
+  return `${m}:${s}`;
+}
+
+function parseTime(str) {
+  const t = String(str || "").trim().replace("：", ":");
+  if (!t) return null;
+  if (t.includes(":")) {
+    const parts = t.split(":").map(Number);
+    if (parts.some(Number.isNaN)) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return null;
+  }
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+
+function clampRange() {
+  if (DUR <= 0) return;
+  START = Math.max(0, Math.min(START, Math.max(0, DUR - 0.5)));
+  END = Math.max(START + 0.5, Math.min(END, DUR));
+}
+
+function updateUI() {
+  $("startInp").value = fmtTime(START);
+  $("endInp").value = fmtTime(END);
+  $("curTime").textContent = fmtTime(vid.currentTime || 0);
+  if (DUR > 0) {
+    const ps = (START / DUR) * 100;
+    const pe = (END / DUR) * 100;
+    const pc = (Math.min(DUR, Math.max(0, vid.currentTime || 0)) / DUR) * 100;
+    $("tlSel").style.left = ps + "%";
+    $("tlSel").style.width = Math.max(0, pe - ps) + "%";
+    $("hStart").style.left = ps + "%";
+    $("hEnd").style.left = pe + "%";
+    $("tlCur").style.left = pc + "%";
+    const cutLen = Math.max(0, END - START);
+    const cutHead = START;
+    const cutTail = Math.max(0, DUR - END);
+    $("summary").innerHTML = `元の長さ: <b>${fmtTime(DUR)}</b>（${DUR.toFixed(1)}秒） → 切り取り後: <b>${fmtTime(cutLen)}</b>（${cutLen.toFixed(1)}秒） `
+      + `<span class="small">（前 ${cutHead.toFixed(1)}秒・後 ${cutTail.toFixed(1)}秒 カット）</span>`;
+  }
+}
+
+function setStart(sec) {
+  START = Math.max(0, Math.min(sec, DUR > 0 ? DUR - 0.5 : sec));
+  if (DUR > 0 && END < START + 0.5) END = Math.min(DUR, START + 0.5);
+  updateUI();
+}
+function setEnd(sec) {
+  END = Math.min(DUR > 0 ? DUR : sec, Math.max(0.5, sec));
+  if (START > END - 0.5) START = Math.max(0, END - 0.5);
+  updateUI();
+}
+function seekTo(sec) {
+  if (!Number.isFinite(sec)) return;
+  vid.currentTime = Math.max(0, Math.min(DUR || 1e9, sec));
+  updateUI();
+}
+
+function lockActionButtons(on) {
+  for (const id of ["runBtn", "skipBtn", "resetBtn"]) $(id).disabled = on;
+}
+
+async function init() {
+  if (!WORK) { $("summary").innerHTML = '<span class="err">作品が指定されていません（編集ホームから開いてください）</span>'; return; }
+  $("workLabel").textContent = "作品: " + WORK;
+  const backUrl = "home.html?work=" + encodeURIComponent(WORK);
+  $("nextLink").href = backUrl;
+
+  let d;
+  try { d = await api("/api/work?work=" + encodeURIComponent(WORK)); }
+  catch (e) { $("summary").innerHTML = `<span class="err">読み込み失敗: ${esc(e.message)}</span>`; return; }
+
+  const set = d["設定"] || {};
+  const done = set["段階"] || {};
+  HAS_STAGE2 = !!done["2 人を見つける"];
+  if (HAS_STAGE2) $("afterStage2Warn").style.display = "block";
+  if (set["トリミング"]) $("resetBtn").style.display = "";
+
+  const origRel = set["元の動画"] || set["動画"];
+  if (!origRel) { $("summary").innerHTML = '<span class="err">設定.json に動画がありません。先に「0. 素材を選ぶ」を行ってください。</span>'; return; }
+  vid.src = "/" + origRel.split("/").map(encodeURIComponent).join("/");
+
+  const savedTrim = set["トリミング"];
+  vid.addEventListener("loadedmetadata", () => {
+    DUR = vid.duration || set["長さ"] || 0;
+    if (savedTrim && savedTrim["開始"] != null && savedTrim["終了"] != null) {
+      START = Number(savedTrim["開始"]);
+      END = Number(savedTrim["終了"]);
+    } else {
+      START = 0;
+      END = DUR;
+    }
+    clampRange();
+    updateUI();
+  }, { once: true });
+
+  renderJob(d);
+  if (d["動いている"]) startPolling();
+}
+
+function renderJob(d) {
+  const p = d["処理"] || {};
+  const running = !!d["動いている"];
+  lockActionButtons(running || BUSY);
+  const set = d["設定"] || {};
+  $("resetBtn").style.display = set["トリミング"] ? "" : "none";
+
+  if (p["処理"] === "トリミング" || running) {
+    const pct = p["割合"] ?? 0;
+    $("job").innerHTML = `<div><b>${esc(p["処理"])}</b> ${pct}% ${esc(p["説明"])} <span class="small">${running ? "動いています" : (p["終わった"] ? "終わりました" : "止まっています")}</span></div>
+      <div class="bar"><div style="width:${pct}%"></div></div>` + (p["エラー"] ? `<div class="err">エラー: ${esc(p["エラー"])}</div>` : "");
+    if (!running && p["終わった"] && p["処理"] === "トリミング" && !p["エラー"]) {
+      $("nextLink").style.display = "";
+    }
+  } else {
+    $("job").innerHTML = "";
+  }
+}
+
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const d = await api("/api/work?work=" + encodeURIComponent(WORK));
+      renderJob(d);
+      if (!d["動いている"]) {
+        clearInterval(pollTimer); pollTimer = null;
+        const p = d["処理"] || {};
+        if (p["処理"] === "トリミング" && p["終わった"] && !p["エラー"]) {
+          toast("トリミングが終わりました");
+        }
+      }
+    } catch (e) {}
+  }, 1000);
+}
+
+async function runTrimJob(args, label) {
+  if (BUSY) return;
+  if (HAS_STAGE2 && !args.includes("--skip")) {
+    if (!confirm("すでに「2. 人を見つける」が終わっています。\n動画の長さが変わると時刻がずれるため、2 以降を作り直す必要があります。\n続けますか？")) return;
+  }
+  BUSY = true; lockActionButtons(true);
+  try {
+    await api("/api/job", { work: WORK, job: "trim_video", args });
+    toast(label + "を始めました");
+    startPolling();
+  } catch (e) {
+    toast("始められませんでした: " + e.message);
+  } finally {
+    BUSY = false;
+  }
+}
+
+// 動画イベント
+vid.addEventListener("timeupdate", () => {
+  if (STOP_AT_END && vid.currentTime >= END) {
+    vid.pause();
+    vid.currentTime = END;
+    STOP_AT_END = false;
+  }
+  updateUI();
+});
+vid.addEventListener("play", () => { $("playBtn").textContent = "❚❚ 一時停止"; });
+vid.addEventListener("pause", () => { $("playBtn").textContent = "▶ 再生"; STOP_AT_END = false; });
+
+$("playBtn").onclick = () => { if (vid.paused) vid.play(); else vid.pause(); };
+$("rateBtn").onclick = () => {
+  vid.playbackRate = vid.playbackRate === 1 ? 0.5 : 1;
+  $("rateBtn").textContent = `速度 ${vid.playbackRate.toFixed(1)}x`;
+  $("rateBtn").classList.toggle("on", vid.playbackRate !== 1);
+};
+for (const b of document.querySelectorAll("button[data-seek]")) {
+  b.onclick = () => seekTo((vid.currentTime || 0) + Number(b.dataset.seek));
+}
+
+// 始まり・終わり設定
+$("setStartNow").onclick = () => { setStart(vid.currentTime || 0); toast(`始まりを ${fmtTime(START)} にしました`); };
+$("setEndNow").onclick = () => { setEnd(vid.currentTime || 0); toast(`終わりを ${fmtTime(END)} にしました`); };
+$("startZero").onclick = () => { setStart(0); seekTo(0); };
+$("endMax").onclick = () => { setEnd(DUR); seekTo(DUR); };
+$("previewStart").onclick = () => { STOP_AT_END = false; seekTo(START); vid.play(); };
+$("previewEnd").onclick = () => { STOP_AT_END = true; seekTo(Math.max(START, END - 3)); vid.play(); };
+
+for (const b of document.querySelectorAll("button[data-adj]")) {
+  b.onclick = () => {
+    const d = Number(b.dataset.d);
+    if (b.dataset.adj === "start") { setStart(START + d); seekTo(START); }
+    else { setEnd(END + d); seekTo(END); }
+  };
+}
+
+$("startInp").addEventListener("change", () => {
+  const v = parseTime($("startInp").value);
+  if (v !== null) { setStart(v); seekTo(START); } else updateUI();
+});
+$("endInp").addEventListener("change", () => {
+  const v = parseTime($("endInp").value);
+  if (v !== null) { setEnd(v); seekTo(END); } else updateUI();
+});
+
+// タイムラインバーのドラッグ（PC & iPad）
+let dragMode = null; // "start" | "end" | "cur"
+function posToSec(clientX) {
+  const r = $("tl").getBoundingClientRect();
+  const frac = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+  return frac * DUR;
+}
+$("tl").addEventListener("pointerdown", e => {
+  if (DUR <= 0) return;
+  if (e.target === $("hStart")) dragMode = "start";
+  else if (e.target === $("hEnd")) dragMode = "end";
+  else dragMode = "cur";
+  $("tl").setPointerCapture(e.pointerId);
+  const s = posToSec(e.clientX);
+  if (dragMode === "start") { setStart(s); seekTo(START); }
+  else if (dragMode === "end") { setEnd(s); seekTo(END); }
+  else seekTo(s);
+});
+$("tl").addEventListener("pointermove", e => {
+  if (!dragMode || DUR <= 0) return;
+  const s = posToSec(e.clientX);
+  if (dragMode === "start") { setStart(s); seekTo(START); }
+  else if (dragMode === "end") { setEnd(s); seekTo(END); }
+  else seekTo(s);
+});
+$("tl").addEventListener("pointerup", () => { dragMode = null; });
+$("tl").addEventListener("pointercancel", () => { dragMode = null; });
+
+// 実行ボタン
+$("runBtn").onclick = () => {
+  if (DUR <= 0) { toast("動画の読み込みが終わってから押してください"); return; }
+  if (END - START < 0.5) { toast("切り取る長さが短すぎます（0.5秒以上にしてください）"); return; }
+  runTrimJob(["--start", START.toFixed(3), "--end", END.toFixed(3)], "トリミング");
+};
+$("skipBtn").onclick = () => runTrimJob(["--skip"], "そのまま進む登録");
+$("resetBtn").onclick = () => {
+  if (!confirm("トリミングを解除して元の動画に戻しますか？")) return;
+  runTrimJob(["--reset"], "元の動画に戻す処理");
+};
+
+// キーボード操作
+document.addEventListener("keydown", e => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (e.code === "Space") { e.preventDefault(); if (vid.paused) vid.play(); else vid.pause(); }
+  else if (e.key === "i" || e.key === "I" || e.key === "[") { e.preventDefault(); $("setStartNow").click(); }
+  else if (e.key === "o" || e.key === "O" || e.key === "]") { e.preventDefault(); $("setEndNow").click(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); seekTo((vid.currentTime || 0) - (e.shiftKey ? 1 : 0.1)); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); seekTo((vid.currentTime || 0) + (e.shiftKey ? 1 : 0.1)); }
+});
+
+// おかしいボタン
+$("oddBtn").onclick = async () => {
+  if (!WORK) return;
+  const memo = prompt("おかしい所のメモ（何が、どの時刻で）", ""); if (memo === null) return;
+  try {
+    await api("/api/report", { work: WORK, "段階": "1 トリミング", "時刻": Math.round((vid.currentTime || 0) * 100) / 100, "メモ": memo.trim() });
+    toast("記録しました");
+  } catch (e) { toast("記録できませんでした: " + e.message); }
+};
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>床のマスを合わせる</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button { min-height:44px; min-width:64px; font-size:16px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 14px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.on { background:#2b5d96; border-color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  .small { color:var(--sub); font-size:16px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  #wrap { position:relative; background:#000; border-radius:8px; overflow:hidden; }
+  canvas { display:block; width:100%; height:auto; touch-action:none; cursor:crosshair; }
+  input[type=range] { flex:1; min-width:220px; height:44px; }
+  label { display:inline-flex; gap:6px; align-items:center; min-height:44px; }
+  input[type=checkbox] { width:24px; height:24px; }
+  .bar { height:14px; background:#333; border-radius:7px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; background:var(--acc); width:0; transition:width .4s; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:8px; display:none; z-index:9; }
+  a { color:var(--acc); }
+  .ends { display:flex; gap:14px; flex-wrap:wrap; }
+  .ends > div { flex:1; min-width:280px; }
+  .ends canvas, #chkCv { width:100%; background:#000; border-radius:6px; cursor:default; }
+  .tag { display:inline-block; padding:0 8px; border-radius:6px; background:#333; font-size:14px; }
+  .tag.ok { background:#2e7d32; } .tag.no { background:#6d4c00; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>4. 床のマスを合わせる</h1>
+  <span id="workLabel" class="small"></span>
+  <button id="oddBtn" title="気づいたおかしな所を記録します（改善に使います）">問題を報告</button>
+</header>
+<main>
+  <section class="card" id="camCard" style="display:none">
+    <h2>カメラの動き（ズームの端）</h2>
+    <div class="small" id="camInfo"></div>
+    <div class="small">一番寄っているコマと一番引いているコマを確かめてください（自動の候補を出しています）。違えばつまみで時刻を動かし、「この 2 つの端で部屋の写真を作り直す」を押します。そのあと、それぞれの端で床を合わせます。</div>
+    <div class="ends">
+      <div><b>寄った端</b> <span id="endLab_寄" class="small"></span><canvas id="endCv_寄" width="480" height="270"></canvas>
+        <div class="row"><button data-end="寄" data-d="-1" aria-label="少し前">−</button><input type="range" id="endT_寄" min="0" max="1" step="0.25"><button data-end="寄" data-d="1" aria-label="少し後">＋</button></div></div>
+      <div><b>引いた端</b> <span id="endLab_引" class="small"></span><canvas id="endCv_引" width="480" height="270"></canvas>
+        <div class="row"><button data-end="引" data-d="-1" aria-label="少し前">−</button><input type="range" id="endT_引" min="0" max="1" step="0.25"><button data-end="引" data-d="1" aria-label="少し後">＋</button></div></div>
+    </div>
+    <div class="row"><button id="endsBtn">この2箇所で背景画像を再生成</button><span class="small">（合わせた床の基準は消えます）</span></div>
+    <div class="row">合わせるコマ:
+      <button id="tgt_寄" class="on">最ズームイン</button><span id="st_寄" class="tag"></span>
+      <button id="tgt_引">最ズームアウト</button><span id="st_引" class="tag"></span>
+      <button id="tgt_確かめ" style="display:none">確認用フレーム</button>
+    </div>
+    <div id="zoomDiff" class="small"></div>
+  </section>
+
+  <section class="card">
+    <div class="small" id="help">人のいない部屋の写真に、床のマスの線を重ねています。細い線は 0.5 マス、太い線は 1 マス、明るい線は中心（x=0, y=0）、黄色い枠は部屋の端です。線が実際の床の向き・奥行きに合うように調整してください。</div>
+    <div id="wrap"><canvas id="cv"></canvas></div>
+    <div id="info" class="small"></div>
+  </section>
+
+  <section class="card">
+    <h2>調整のしかた</h2>
+    <div class="small">マス目の数はどの部屋でも同じで、部屋の端に合わせて引き伸ばします。</div>
+    <div class="row">
+      <button id="modeDepth" class="on">奥行き調整</button>
+      <button id="modeCorner">4隅で調整</button>
+      <button id="modeLine" title="奥の左右の角と、左右の床の端の線（写真の縁に出る所など、線の上ならどこでも）で合わせる。奥行きはつまみで">壁ラインで調整</button>
+      <label><input type="checkbox" id="showAuto"> 自動のグリッドも重ねる（赤紫）</label>
+    </div>
+    <div class="row">
+      <button id="gridSee" title="グリッドを薄くして、下の床が見えるようにする（もう一度押すと戻す）。キー T">グリッド透過 (T)</button>
+      <label>グリッドの濃さ <input type="range" id="gridAlpha" min="0" max="100" step="5" value="100" style="width:180px;vertical-align:middle"> <span id="gridAlphaV">100%</span></label>
+    </div>
+    <div id="depthBox">
+      <div class="small">奥行きのつまみ: 床の端はそのまま、カメラの広がり（焦点距離）だけを変えます。奥のマスが詰まって見えるなら右（広角）、間延びして見えるなら左へ。</div>
+      <div class="row">
+        <button id="fMinus" aria-label="少し小さく">−</button>
+        <input type="range" id="f" min="400" max="2000" step="5" value="820">
+        <button id="fPlus" aria-label="少し大きく">＋</button>
+        <b id="fLabel"></b>
+      </div>
+    </div>
+    <div id="lineBox" style="display:none">
+      <div class="small">丸 1・2 を<b>部屋の奥の左右の角</b>に、丸 3・4 を<b>左右の床の端の線の上</b>（写真の縁に出る所など、線の上ならどこでもよい）に置いてください。黄色い線が床の端になります。
+      「保存して反映する」で床を作り直し、そのあと「奥行きで合わせる」のつまみで奥行き（マスの詰まり具合）を合わせます。</div>
+    </div>
+    <div id="cornerBox" style="display:none">
+      <div class="small">黄色い丸 4 つ（部屋の奥の左右の角と、手前の左右の壁際）を、写真の中の本当の床の端の位置までドラッグしてください。丸は「マス」の位置を表し、動かした画素から H を作り直します。</div>
+      <div class="row">
+        <label>手前の 2 点の前後の位置（マス y）: <input type="number" id="yFront" value="0" step="0.5" style="width:90px;min-height:40px;font-size:16px"></label>
+        <button id="cornerReset">基準点をグリッドに戻す</button>
+      </div>
+    </div>
+    <div class="row">
+      <button id="autoBtn">自動推定に戻す</button>
+      <button id="saveBtn" class="main">調整を保存・反映</button>
+    </div>
+    <div id="job"></div>
+  </section>
+
+  <section class="card" id="chkCard" style="display:none">
+    <h2>ランダムな一例で確かめる</h2>
+    <div class="small">ズームしている途中のコマを 1 つ選び、計算したグリッドを重ねます。床の線が床に合っていれば「一致している」、ずれていれば「ずれている（再調整）」を押してください。「ずれている（再調整）」なら、そのコマで床を合わせてもらい、基準に足して計算し直します。「一致している」が 2 回続いたら終わりです。</div>
+    <div class="row"><button id="randBtn" class="main">確認用フレームを抽出</button>
+      <button id="gridSee2" title="グリッドを薄くして下の床を見る（上の「グリッドの濃さ」と同じ設定）。キー T">グリッド透過 (T)</button>
+      <span id="chkInfo" class="small"></span></div>
+    <canvas id="chkCv" width="960" height="540" style="display:none"></canvas>
+    <div class="row"><button id="goodBtn" disabled>一致している</button><button id="badBtn" disabled>ずれている（再調整）</button></div>
+  </section>
+</main>
+<video id="vid" muted playsinline preload="auto" style="display:none"></video>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+//MATH-START
+// 3x3 行列は 9 要素の配列（行ごと）。H は 画素(u,v) → マス(x,y)。
+function inv3(m) {
+  const [a,b,c,d,e,f,g,h,i] = m;
+  const A = e*i - f*h, B = -(d*i - f*g), C = d*h - e*g;
+  const det = a*A + b*B + c*C;
+  return [A, -(b*i - c*h), b*f - c*e,  B, a*i - c*g, -(a*f - c*d),  C, -(a*h - b*g), a*e - b*d].map(x => x / det);
+}
+function applyH(H, u, v) {
+  const w = H[6]*u + H[7]*v + H[8];
+  return [(H[0]*u + H[1]*v + H[2]) / w, (H[3]*u + H[4]*v + H[5]) / w, w];
+}
+// 焦点距離ごとの表（[{f, H(9)}...]）から、f の H を近い 2 つの間の線形補間で作る
+function interpH(table, f) {
+  if (f <= table[0].f) return table[0].H.slice();
+  const n = table.length;
+  if (f >= table[n-1].f) return table[n-1].H.slice();
+  let i = 0; while (table[i+1].f < f) i++;
+  const t = (f - table[i].f) / (table[i+1].f - table[i].f);
+  return table[i].H.map((x, k) => x + (table[i+1].H[k] - x) * t);
+}
+// 連立方程式 A x = b（ガウス消去、部分ピボット）
+function solveLinear(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-12) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let j = c; j <= n; j++) M[r][j] -= k * M[c][j]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+// 4 点（以上）の DLT。pairs = [[[x,y],[u,v]], ...] （マス, 画素）→ H（画素→マス、H[8]=1）。5 点以上は最小二乗（法線方程式）
+function hFromCorners(pairs) {
+  if (pairs.length < 4) return null;
+  const S = 1000, A = [], b = [];
+  for (const [[x, y], [u0, v0]] of pairs) {
+    const u = u0 / S, v = v0 / S;
+    A.push([u, v, 1, 0, 0, 0, -x*u, -x*v]); b.push(x);
+    A.push([0, 0, 0, u, v, 1, -y*u, -y*v]); b.push(y);
+  }
+  let h;
+  if (pairs.length === 4) h = solveLinear(A, b);
+  else {
+    const AtA = Array.from({length:8}, (_, i) => Array.from({length:8}, (_, j) => A.reduce((s, r) => s + r[i]*r[j], 0)));
+    const Atb = Array.from({length:8}, (_, i) => A.reduce((s, r, k) => s + r[i]*b[k], 0));
+    h = solveLinear(AtA, Atb);
+  }
+  if (!h) return null;
+  const Hs = [...h, 1];
+  const H = [Hs[0]/S, Hs[1]/S, Hs[2],  Hs[3]/S, Hs[4]/S, Hs[5],  Hs[6]/S, Hs[7]/S, 1];
+  return H.map(x => x / H[8]);
+}
+//MATH-END
+
+const WORK = new URLSearchParams(location.search).get("work");
+let cv = $("cv"), ctx = cv.getContext("2d");
+let D = null, IMG = null, H = null, HAUTO = null, mode = "depth", corners = [], drag = -1, busy = false;
+let LINES = [];  // 端の線で合わせる: [奥の左の角, 奥の右の角, 左の端の線の上の点, 右の端の線の上の点]（画素）
+const handleR = () => 9 * cv.width / 1000;  // 2026-12-09 使用者「点が大きすぎる」: 丸を小さく（つかめる範囲は広いまま）
+const ROOM = () => ({ x: D["部屋"]["左右の壁_x"], back: D["部屋"]["奥の壁_y"] });
+
+async function init() {
+  if (!WORK) { $("info").textContent = "作品が指定されていません（?work=曲名）"; return; }
+  $("workLabel").textContent = "作品: " + WORK;
+  if ($("backLink")) $("backLink").href = "home.html?work=" + encodeURIComponent(WORK);
+  try {
+    D = await api(`/projects/${encodeURIComponent(WORK)}/床.json?_=${Date.now()}`);
+  } catch (e) {  // 2026-12-09: 読めない理由を出す（前は NaN 入りの床.json で何も出ず真っ暗に見えた）
+    const notYet = /404|HTTP 404/.test(e.message);
+    $("info").innerHTML = `<span class="err">床.json が読めませんでした: ${esc(e.message)}<br>` + (notYet
+      ? "まだ自動で作っていません。編集ホームの 4 の「自動で置く」を押してください。"
+      : "床.json が壊れているかもしれません。編集ホームの 4 の「自動で置く」をもう一度押してください。直らなければ「おかしい」で知らせてください。") + "</span>";
+    return; }
+  await loadCam();
+  loadImage(D["自動"]?.["人のいない部屋"] || "確認/人のいない部屋.jpg", setup);
+}
+function loadImage(rel, then) {  // 作品のフォルダの画像を背景にする
+  const im = new Image();
+  im.onload = () => { IMG = im; cv.width = im.naturalWidth; cv.height = im.naturalHeight; then(); };
+  im.onerror = () => { $("info").innerHTML = `<span class="err">画像が読めませんでした（${esc(rel)}）。編集ホームの 4 の「自動で置く」をもう一度押してください</span>`; };
+  im.src = `/projects/${encodeURIComponent(WORK)}/${rel.split("/").map(encodeURIComponent).join("/")}?_=${Date.now()}`;
+}
+
+function setup() {
+  HAUTO = (D["自動"]?.["H"] ? D["自動"]["H"] : D["H"]).flat();
+  H = D["H"].flat();
+  const u = D["利用者の調整"] || {};
+  const f0 = (u["焦点"] ?? D["camera"]["f"]);
+  $("f").value = Math.round(f0 / 5) * 5;
+  if (D["自動"]?.["失敗"] && !u["方法"]) {  // 2026-12-09: 自動合わせの失敗は仮の台形。角か端の線で合わせてもらう（合わせた後は出さない）
+    $("info").innerHTML = `<span class="err">自動では床を合わせられませんでした（${esc(D["自動"]["失敗"])}）。仮の台形を置いています。</span><br>` +
+      "<b>「端の線で合わせる」で、丸 1・2 を奥の左右の角に、丸 3・4 を左右の床の端の線の上（写真の縁に出る所など）に置いてください。</b>最後に「保存して反映する」。そのあと奥行きのつまみで奥行きを合わせます。";
+  }
+  if (!D["焦点の表"] || !D["焦点の表"].length) { $("modeDepth").disabled = true; $("f").disabled = true; if (!D["自動"]?.["失敗"]) toast("焦点の表がありません。「角で合わせる」を使うか、床を合わせる道具を作り直してください"); setMode("corner"); }
+  else if (u["方法"] === "奥行き") H = interpH(D["焦点の表"], f0);
+  resetCorners();
+  if (u["方法"] === "角" && u["角"]) { corners = u["角"].map(c => ({ cell: c[0].slice(), px: c[1].slice() })); H = hFromCorners(corners.map(c => [c.cell, c.px])) || H; setMode("corner"); }
+  draw();
+}
+
+function resetLines() {
+  const R = ROOM(), Hi = inv3(H), fs = frontSign(Hi);
+  const P = (x, y) => { const p = applyH(Hi, x, y); return [p[0], p[1], p[2] * fs > 0]; };
+  const edgeExit = x => {  // 端の線（x=±R.x）を奥から手前へたどり、写真の中にある最後の点
+    let last = null;
+    for (let y = R.back; y >= -8; y -= 0.05) { const [u, v, ok] = P(x, y); if (!ok || u < 0 || u > cv.width || v < 0 || v > cv.height) { if (last) break; else continue; } last = [u, v]; }
+    return last || P(x, R.back - 1).slice(0, 2);
+  };
+  if (D["端の線の点"] && TARGET === "寄") { LINES = D["端の線の点"].map(q => q.slice()); return; }
+  LINES = [P(-R.x, R.back).slice(0, 2), P(R.x, R.back).slice(0, 2), edgeExit(-R.x), edgeExit(R.x)];
+}
+function resetCorners() {
+  const R = ROOM(), yf = parseFloat($("yFront").value) || 0, Hi = inv3(H);
+  // 2026-12-09: 手前の 2 点が写真の外に出るとき（引いた端・ズームの途中のコマなど）は、写真に入るまで左右を 0.5 マスずつ内へ寄せる（掴めるように）
+  const inView = (x, y) => { const p = applyH(Hi, x, y); return p[2] * frontSign(Hi) > 0 && p[0] > 8 && p[0] < cv.width - 8 && p[1] > 8 && p[1] < cv.height - 8; };  // 縁ぎりぎりは写真の外とみなす
+  // 2026-12-09: まず手前の 2 点の y を写真に入る列まで上げる（左右の壁際という目印があるので合わせやすい）。だめなら左右を内へ寄せる
+  if (!(inView(-R.x, yf) && inView(R.x, yf))) {
+    let y2 = yf; while (y2 < R.back - 1 && !(inView(-R.x, y2) && inView(R.x, y2))) y2 += 0.5;
+    if (inView(-R.x, y2) && inView(R.x, y2)) { $("yFront").value = y2; return resetCorners(); }
+  }
+  let xf = R.x; while (xf > 0.5 && !(inView(-xf, yf) && inView(xf, yf))) xf -= 0.5;
+  if (!(inView(-xf, yf) && inView(xf, yf))) xf = R.x;
+  const cells = [[-R.x, R.back], [R.x, R.back], [-xf, yf], [xf, yf]];
+  corners = cells.map(c => { const p = applyH(Hi, c[0], c[1]); return { cell: c, px: [p[0], p[1]] }; });
+}
+
+let FRONT = 1;  // マス→画素の w の符号（カメラの前にある点が正になる向きを、部屋の中ほどの点で決める）
+function frontSign(Hi) { return Math.sign(applyH(Hi, 0, 1)[2]) || 1; }
+function gridLine(Hi, pts, style, w) {
+  ctx.strokeStyle = style; ctx.lineWidth = w; ctx.beginPath();
+  let pen = false;
+  for (const [x, y] of pts) {
+    const p = applyH(Hi, x, y);
+    if (!(p[2] * FRONT > 0) || !isFinite(p[0]) || Math.abs(p[0]) > 6000 || Math.abs(p[1]) > 6000) { pen = false; continue; }
+    // p[2] は「画素→マス」の w ではなく、Hi（マス→画素）の w。正のものだけ使う（カメラの後ろは描かない）
+    if (!pen) { ctx.moveTo(p[0], p[1]); pen = true; } else ctx.lineTo(p[0], p[1]);
+  }
+  ctx.stroke();
+}
+function seq(a, b, n) { return Array.from({length:n}, (_, i) => a + (b - a) * i / (n - 1)); }
+
+function drawGrid(Hm, colors, opt = {}) {
+  // 2026-12-09 使用者「黄色の線が一番縁なので、その外は床を作らないでいい」: グリッドは部屋の端の中だけ（手前は -6 まで）
+  const Hi = inv3(Hm); FRONT = frontSign(Hi); const R = ROOM(), X0 = opt.full ? -8.5 : -R.x, X1 = opt.full ? 8.5 : R.x, Y0 = -6, Y1 = opt.full ? 6 : R.back;
+  const ts = seq(X0, X1, 120), ss = seq(Y0, Y1, 120), sc = cv.width / 1000;
+  for (let x = X0; x <= X1 + 1e-6; x += 0.5) {
+    const k = Math.round(x * 2) / 2, whole = Math.abs(k - Math.round(k)) < 1e-6;
+    const center = Math.abs(k) < 1e-6;
+    if (opt.thinOnly && whole) continue;
+    gridLine(Hi, ss.map(s => [k, s]), center ? colors.center : whole ? colors.major : colors.minor, (center ? 3 : whole ? 2 : 1) * sc * (opt.thin ? .7 : 1.4));
+  }
+  for (let y = Y0; y <= Y1 + 1e-6; y += 0.5) {
+    const k = Math.round(y * 2) / 2, whole = Math.abs(k - Math.round(k)) < 1e-6;
+    const center = Math.abs(k) < 1e-6;
+    if (opt.thinOnly && whole) continue;
+    gridLine(Hi, ts.map(t => [t, k]), center ? colors.center : whole ? colors.major : colors.minor, (center ? 3 : whole ? 2 : 1) * sc * (opt.thin ? .7 : 1.4));
+  }
+  if (opt.room !== false) {  // 部屋の端
+    const e = [[-R.x, Y0, -R.x, R.back], [-R.x, R.back, R.x, R.back], [R.x, R.back, R.x, Y0]];
+    for (const [a, b, c, d] of e) gridLine(Hi, seq(0, 1, 60).map(t => [a + (c - a) * t, b + (d - b) * t]), colors.room, 4 * sc * (opt.thin ? .7 : 1.4));
+  }
+}
+
+// 2026-12-09 使用者「グリッドが濃くてどこについているか分からない」: グリッドの濃さ（黄色い丸は薄くしない）。前の濃さは覚えておく
+const gridAlpha = () => (+$("gridAlpha").value) / 100;
+function setGridAlpha(v) { v = Math.max(0, Math.min(100, Math.round(v))); $("gridAlpha").value = v; $("gridAlphaV").textContent = v + "%";
+  $("gridSee").classList.toggle("on", v < 100); $("gridSee2").classList.toggle("on", v < 100); try { localStorage.setItem("床のグリッドの濃さ", v); } catch (e) {} draw(); drawChk(); }
+let gridAlphaBefore = 100;
+function toggleGridSee() { const v = +$("gridAlpha").value; if (v < 100) { gridAlphaBefore = v; setGridAlpha(100); } else setGridAlpha(gridAlphaBefore < 100 ? gridAlphaBefore : 25); }
+function draw() {
+  if (!IMG) return;
+  ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(IMG, 0, 0);
+  const top = D["部屋"]["映像のある行"]?.[0] ?? 0, bot = D["部屋"]["映像のある行"]?.[1] ?? cv.height;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top, cv.width, bot - top); ctx.clip();
+  ctx.globalAlpha = gridAlpha();
+  if ($("showAuto").checked) drawGrid(HAUTO, { minor:"rgba(255,80,200,.35)", major:"rgba(255,80,200,.8)", center:"#ff50c8", room:"#ff50c8" }, { thin:true });
+  drawGrid(H, { minor:"rgba(80,255,255,.45)", major:"rgba(80,255,255,.95)", center:"#ffffff", room:"#ffd400" });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  if (mode === "line") {  // 端の線: 奥の線と、左右の端の線（写真の縁まで延ばす）
+    const [a, b, c, d] = LINES, ext = (p, q) => { const k = 4; return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; };
+    ctx.lineWidth = 3 * cv.width / 1000; ctx.strokeStyle = "#ffd400"; ctx.beginPath();
+    ctx.moveTo(...ext(a, c)); ctx.lineTo(...a); ctx.lineTo(...b); ctx.lineTo(...ext(b, d)); ctx.stroke();
+    const r = handleR();
+    LINES.forEach((p, i) => {
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fillStyle = "rgba(255,212,0,.35)"; ctx.fill();
+      ctx.lineWidth = 2 * cv.width / 1000; ctx.strokeStyle = "#ffd400"; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = `${15 * cv.width / 1000}px sans-serif`; ctx.fillText(["1 奥の左の角", "2 奥の右の角", "3 左の端の線", "4 右の端の線"][i], p[0] + r + 3, p[1] - r);
+    });
+  }
+  if (mode === "corner") {
+    const r = handleR();
+    corners.forEach((c, i) => {
+      ctx.beginPath(); ctx.arc(c.px[0], c.px[1], r, 0, 7); ctx.fillStyle = "rgba(255,212,0,.35)"; ctx.fill();
+      ctx.lineWidth = 2 * cv.width / 1000; ctx.strokeStyle = "#ffd400"; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = `${15 * cv.width / 1000}px sans-serif`; ctx.fillText(`${i + 1}  (${c.cell[0]}, ${c.cell[1]})`, c.px[0] + r + 4, c.px[1] - r);
+    });
+  }
+  info();
+}
+
+function diffFromAuto() {  // 自動との違い（マス）。部屋の床の 0.5 マスおきの点を、今の H で画素に戻し、自動の H でマスに直す
+  const R = ROOM(), Hi = inv3(H), e = [], fs = frontSign(Hi);
+  for (let x = -R.x; x <= R.x + 1e-6; x += .5) for (let y = -6; y <= R.back + 1e-6; y += .5) {
+    const p = applyH(Hi, x, y); if (!(p[2] * fs > 0)) continue;
+    const q = applyH(HAUTO, p[0], p[1]); e.push(Math.hypot(q[0] - x, q[1] - y));
+  }
+  e.sort((a, b) => a - b); return e.length ? { med:e[e.length >> 1], max:e[e.length - 1] } : { med:0, max:0 };
+}
+function info() {
+  const f = +$("f").value, W = cv.width, fov = 2 * Math.atan(W / 2 / f) * 180 / Math.PI;
+  $("fLabel").textContent = `f=${f}px（横の画角 ${fov.toFixed(0)}°）`;
+  const d = diffFromAuto(), a = D["自動"] || {};
+  if (TARGET !== "寄") {  // 引いた端・確かめのコマ: HAUTO は C(t) で計算したグリッド
+    $("info").innerHTML = `<b>${TARGET === "引" ? "引いた端" : "確かめのコマ"}（${fmtT(TGT_T)}）</b>で合わせています。黄色い丸 4 つを、このコマの本当の床の位置へドラッグして「保存して反映する」。` +
+      `いまのグリッドの、カメラの動きから計算したグリッド（「自動のグリッドも重ねる」の赤紫）との違い: 中央値 ${d.med.toFixed(2)} マス、最大 ${d.max.toFixed(2)} マス`;
+    return;
+  }
+  $("info").innerHTML = (MOVING ? `<b>寄った端（${fmtT(TGT_T)}）</b>で合わせています。` : "") + `自動の焦点 ${Math.round(a["camera"]?.f ?? D["camera"].f)}px（信頼度 ${esc(a["焦点距離"]?.["信頼度"] ?? "—")}）。いまのグリッドの自動との違い: 中央値 ${d.med.toFixed(2)} マス、最大 ${d.max.toFixed(2)} マス` + (D["利用者の調整"]?.["方法"] ? `。保存済みの調整: ${esc(D["利用者の調整"]["方法"])}` : "")
+    + (a["失敗"] && !D["利用者の調整"]?.["方法"] ? `<br><span class="err">自動では床を合わせられませんでした（${esc(a["失敗"])}）。仮の台形です。</span> <b>「端の線で合わせる」か「角で合わせる」で黄色い丸を本当の床の位置へドラッグ</b>して「保存して反映する」。` : "");
+}
+
+// ---- 操作 ----
+function setMode(m) {
+  mode = m;
+  $("modeDepth").classList.toggle("on", m === "depth"); $("modeCorner").classList.toggle("on", m === "corner"); $("modeLine").classList.toggle("on", m === "line");
+  $("depthBox").style.display = m === "depth" ? "" : "none"; $("cornerBox").style.display = m === "corner" ? "" : "none"; $("lineBox").style.display = m === "line" ? "" : "none";
+  if (m === "corner" && D) resetCorners();
+  if (m === "line" && D) resetLines();
+  draw();
+}
+$("modeDepth").onclick = () => setMode("depth");
+$("modeCorner").onclick = () => setMode("corner");
+$("modeLine").onclick = () => setMode("line");
+$("gridAlpha").oninput = () => setGridAlpha(+$("gridAlpha").value);
+$("gridSee").onclick = toggleGridSee; $("gridSee2").onclick = toggleGridSee;
+document.addEventListener("keydown", e => { if ((e.key === "t" || e.key === "T") && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) toggleGridSee(); });
+try { const v = localStorage.getItem("床のグリッドの濃さ"); if (v != null) { $("gridAlpha").value = +v; $("gridAlphaV").textContent = (+v) + "%"; $("gridSee").classList.toggle("on", +v < 100); } } catch (e) {}
+$("showAuto").onchange = draw;
+function setF(f) { f = Math.min(2000, Math.max(400, f)); $("f").value = f; H = interpH(D["焦点の表"], f); draw(); }
+$("f").oninput = () => { if (D) setF(+$("f").value); };
+$("fMinus").onclick = () => D && setF(+$("f").value - 5);
+$("fPlus").onclick = () => D && setF(+$("f").value + 5);
+$("yFront").onchange = () => { if (D) { resetCorners(); draw(); } };
+$("cornerReset").onclick = () => { if (D) { resetCorners(); draw(); } };
+$("autoBtn").onclick = () => {
+  if (!D) return;
+  H = HAUTO.slice(); $("f").value = Math.round((D["自動"]?.["camera"]?.f ?? D["camera"].f) / 5) * 5;
+  resetCorners(); draw(); toast("自動のグリッドに戻しました（保存すると反映されます）");
+};
+
+function ptr(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
+cv.addEventListener("pointerdown", e => {
+  if (mode !== "corner" && mode !== "line") return;
+  const [x, y] = ptr(e), scale = cv.width / cv.getBoundingClientRect().width, hit = 32 * scale;
+  let best = -1, bd = hit;
+  (mode === "line" ? LINES.map(p => ({ px: p })) : corners).forEach((c, i) => { const d = Math.hypot(c.px[0] - x, c.px[1] - y); if (d < bd) { bd = d; best = i; } });
+  if (best >= 0) { drag = best; cv.setPointerCapture(e.pointerId); e.preventDefault(); }
+});
+cv.addEventListener("pointermove", e => {
+  if (drag < 0) return;
+  if (mode === "line") { const [x, y] = ptr(e); LINES[drag] = [Math.max(0, Math.min(cv.width, x)), Math.max(0, Math.min(cv.height, y))]; draw(); e.preventDefault(); return; }
+  const [x, y] = ptr(e); corners[drag].px = [Math.max(0, Math.min(cv.width, x)), Math.max(0, Math.min(cv.height, y))];
+  const Hn = hFromCorners(corners.map(c => [c.cell, c.px])); if (Hn) H = Hn;
+  draw(); e.preventDefault();
+});
+// 2026-12-09 sample_song_2: 手前の壁際が写真の外にあるのに、丸を写真の縁まで引っぱって置いたため（縁で止まる）、床がゆがんだ。
+// 縁に当たった丸は「写真の外の点」なので使わない: 手前の丸なら、写真に入る列まで手前の 2 点の y を自動で上げる
+const onEdge = c => c.px[0] <= 2 || c.px[0] >= cv.width - 2 || c.px[1] <= 2 || c.px[1] >= cv.height - 2;
+function liftFront() {
+  const R = ROOM(), Hi = inv3(H), fs = frontSign(Hi);
+  const inView = (x, y) => { const p = applyH(Hi, x, y); return p[2] * fs > 0 && p[0] > 8 && p[0] < cv.width - 8 && p[1] > 8 && p[1] < cv.height - 8; };
+  let yf = parseFloat($("yFront").value) || 0;
+  while (yf < R.back - 1 && !(inView(-R.x, yf) && inView(R.x, yf))) yf += 0.5;
+  if (!(inView(-R.x, yf) && inView(R.x, yf))) return false;
+  $("yFront").value = yf;
+  for (const i of [2, 3]) { const x = i === 2 ? -R.x : R.x, p = applyH(Hi, x, yf); corners[i] = { cell: [x, yf], px: [p[0], p[1]] }; }
+  return yf;
+}
+const up = e => {
+  const was = drag; drag = -1;
+  if (mode === "line") return;
+  if (was < 0 || !corners[was] || !onEdge(corners[was])) return;
+  if (was >= 2) {
+    const yf = liftFront();
+    if (yf !== false) { toast(`手前の壁際は写真の外です。手前の 2 点を y=${yf} の列に移しました。その列の左右の壁際（部屋の端の線）に丸を合わせてください`); draw(); return; }
+  }
+  toast("丸が写真の縁にあります。写真の外の点には合わせられません。写真に写っている床の角・壁際に置いてください");
+};
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+
+// ---- 保存 → 反映 ----
+$("saveBtn").onclick = async () => {
+  if (!D || busy) return;
+  if (mode === "corner") { const bad = corners.map((c, i) => onEdge(c) ? i + 1 : 0).filter(Boolean);
+    if (bad.length) { toast(`丸 ${bad.join("・")} が写真の縁にあります（写真の外の点）。手前の丸なら「手前の 2 点の前後の位置（マス y）」を写真に入る列にしてから合わせてください`); return; } }
+  busy = true; $("saveBtn").disabled = true;
+  const data = mode === "corner" ? { "角": corners.map(c => [c.cell.map(v => +v), c.px.map(v => +v.toFixed(1))]) }
+    : mode === "line" ? { "線": LINES.map(p => p.map(v => +v.toFixed(1))), "焦点": +$("f").value } : { "焦点": +$("f").value };
+  if (MOVING) { data["対象"] = TARGET; if (TARGET !== "寄") data["時刻"] = TGT_T; }  // 2026-12-09 案 A: どのコマの床か
+  try {
+    const before = (await api("/api/work?work=" + encodeURIComponent(WORK)))["処理"]?.["更新"] || "";
+    await api("/api/work/save", { work:WORK, name:"床の調整.json", data });
+    await api("/api/job", { work:WORK, job:"align_floor", args:["--apply"] });
+    $("job").innerHTML = '<div>反映しています…</div><div class="bar"><div style="width:5%"></div></div>';
+    const poll = setInterval(async () => {
+      try {
+        const d = await api("/api/work?work=" + encodeURIComponent(WORK)), p = d["処理"] || {};
+        if (p["処理"] !== "床を合わせる" || p["更新"] === before) return;
+        const pct = p["割合"] ?? 0;
+        $("job").innerHTML = `<div>${esc(p["説明"])} ${pct}%</div><div class="bar"><div style="width:${pct}%"></div></div>` + (p["エラー"] ? `<div class="err">エラー: ${esc(p["エラー"])}</div>` : "");
+        if (p["エラー"]) { clearInterval(poll); busy = false; $("saveBtn").disabled = false; toast("反映できませんでした"); }
+        else if (p["終わった"] && !d["動いている"]) {
+          clearInterval(poll); busy = false; $("saveBtn").disabled = false; toast("床のマスを反映しました");
+          D = await api(`/projects/${encodeURIComponent(WORK)}/床.json?_=${Date.now()}`);
+          if (!MOVING) { HAUTO = (D["自動"]?.["H"] || D["H"]).flat(); H = D["H"].flat(); draw(); }
+          else await afterApply();
+        }
+      } catch (e) { /* 次の回でまた見る */ }
+    }, 2000);
+  } catch (e) { busy = false; $("saveBtn").disabled = false; toast("保存できませんでした: " + e.message); }
+};
+
+$("oddBtn").onclick = async () => {
+  if (!WORK) { toast("作品が指定されていません"); return; }
+  const memo = prompt("おかしい所のメモ（何が、どう見えるか）", ""); if (memo === null) return;
+  try { await api("/api/report", { work:WORK, "段階":"4 床", "メモ":memo.trim() }); toast("記録しました"); }
+  catch (e) { toast("記録できませんでした: " + e.message); }
+};
+
+// ===== カメラが動く曲（2026-12-09 案 A）: ズームの端・ランダムな一例 =====
+// カメラ.json の「動いているか」（camera_motion.py が自動で判定）が true のときだけ出す。計算は 製品/floor_map.py と同じ:
+// H(t) = H · C(t0) · C(t)⁻¹（H は 床.json の H、t0 は 床.json の 時刻、C は カメラ.json の C_直し か C）
+let CAM = null, MOVING = false, TARGET = "寄", TGT_T = null, CHK = { "答え": [] }, CHK_T = null;
+const fmtT = t => t == null ? "—" : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+function mul9(A, B) { const r = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r.push(A[i*3]*B[j] + A[i*3+1]*B[3+j] + A[i*3+2]*B[6+j]); return r; }
+function camAt(t) {
+  const T = CAM.t, C = CAM["C_直し"] || CAM.C, n = T.length, f = c => [...c[0], ...c[1], 0, 0, 1];
+  if (t <= T[0]) return f(C[0]); if (t >= T[n-1]) return f(C[n-1]);
+  let l = 0, r = n - 1; while (r - l > 1) { const m = (l + r) >> 1; if (T[m] <= t) l = m; else r = m; }
+  const a = (t - T[l]) / (T[r] - T[l]), A = f(C[l]), B = f(C[r]); return A.map((v, i) => v + (B[i] - v) * a);
+}
+function HAt(t) {  // 時刻 t の H（画素→マス、9 要素）
+  if (!MOVING) return D["H"].flat();
+  const Href = mul9(D["H"].flat(), camAt(D["時刻"] ?? CAM["基準の時刻"]));
+  const r = mul9(Href, inv3(camAt(t))); return r.map(x => x / r[8]);
+}
+const scaleAt = t => { let k = 0; CAM.t.forEach((x, i) => { if (Math.abs(x - t) < Math.abs(CAM.t[k] - t)) k = i; }); return CAM["拡大率"][k]; };
+const anchorOf = src => (D["カメラの基準"] || []).find(a => a["元"] === src);
+
+async function loadCam() {
+  CAM = null; MOVING = false;
+  try { const r = await fetch(`/projects/${encodeURIComponent(WORK)}/カメラ.json?_=${Date.now()}`, { cache:"no-store" }); if (r.ok) CAM = await r.json(); } catch (e) { CAM = null; }
+  MOVING = !!(CAM && CAM["動いているか"] && CAM.t?.length);
+  $("camCard").style.display = $("chkCard").style.display = MOVING ? "" : "none";
+  if (!MOVING) return;
+  TGT_T = D["時刻"] ?? null;
+  $("camInfo").innerHTML = `カメラは<b>動いています</b>（自動の判定: ${esc(CAM["判定"]?.["理由"])}）。床は寄った端で合わせ、ほかの時刻はカメラの動きから計算します。`;
+  try { const r = await fetch(`/projects/${encodeURIComponent(WORK)}/床の確かめの答え.json?_=${Date.now()}`, { cache:"no-store" }); if (r.ok) CHK = await r.json(); } catch (e) {}
+  if (!CHK["答え"]) CHK = { "答え": [] };
+  const dur = CAM.t[CAM.t.length - 1];
+  for (const k of ["寄", "引"]) {
+    const el = $("endT_" + k); el.max = dur;
+    el.value = D["ズームの端"]?.[k]?.t ?? CAM["ズームの端の候補"]?.[k]?.t ?? 0;
+    endLabel(k); drawEnd(k);
+  }
+  endsStatus();
+}
+function endLabel(k) {
+  const t = +$("endT_" + k).value, c = CAM["ズームの端の候補"]?.[k]?.t, d = D["ズームの端"]?.[k]?.t;
+  $("endLab_" + k).textContent = `${fmtT(t)}　拡大率 ${scaleAt(t).toFixed(3)}` + (Math.abs(t - (c ?? -9)) < 0.01 ? "（自動の候補）" : `（自動の候補は ${fmtT(c)}）`) + (d != null && Math.abs(t - d) > 0.01 ? "　※まだ写真を作り直していません" : "");
+}
+const endTimer = {};
+function drawEnd(k) { clearTimeout(endTimer[k]); endTimer[k] = setTimeout(async () => { try { const fr = await frameAt(+$("endT_" + k).value); const c = $("endCv_" + k); c.getContext("2d").drawImage(fr, 0, 0, c.width, c.height); } catch (e) {} }, 150); }
+for (const k of ["寄", "引"]) $("endT_" + k).oninput = () => { endLabel(k); drawEnd(k); };
+document.querySelectorAll("button[data-end]").forEach(b => b.onclick = () => { const el = $("endT_" + b.dataset.end); el.value = +el.value + 0.25 * +b.dataset.d; endLabel(b.dataset.end); drawEnd(b.dataset.end); });
+
+function endsStatus() {
+  const has = !!D["ズームの端"];
+  for (const k of ["寄", "引"]) { const a = anchorOf(k), el = $("st_" + k); el.textContent = a ? `合わせた（${fmtT(a.t)}）` : "まだ"; el.className = "tag " + (a ? "ok" : "no"); }
+  $("tgt_引").disabled = !has;
+  const z = D["ズームの確かめ"] || {}, ent = z["食い違い_前"] || [];
+  let h = !has ? '<span class="err">まだズームの端ごとの部屋の写真がありません。上の 2 つの端を確かめて「この 2 つの端で部屋の写真を作り直す」を押してください。</span>' : "";
+  if (ent.length) h += "カメラの動きから計算した床と、合わせた床の食い違い（四隅、マス）: " + ent.map(e => `${esc(e["元"])} ${fmtT(e.t)} 最大 ${(+e["四隅_最大"]).toFixed(2)}`).join("、") +
+    (z["直した"] ? `。0.25 マスより大きいので拡大率の目盛りを直しました → 直した後 最大 ${(+z["四隅の最大_後"]).toFixed(2)} マス`
+      : z["直さなかった"] ? `。<span class="err">直すと ${(+z["直さなかった"]["直した後の最大"]).toFixed(2)} マスに悪くなるので直していません。合わせた床（特に写真の縁に置いた黄色い丸）を見直してください。手前の壁際が写真に写っていないときは「手前の 2 点の前後の位置（マス y）」を写っている所（例 2）にしてから合わせます。</span>`
+      : (+z["四隅の最大_前"] > 0.25 ? "（直せませんでした）" : "（0.25 マス以下）"));
+  else if (has) h += "寄った端と引いた端の両方で床を合わせると、計算との食い違いを出します。";
+  $("zoomDiff").innerHTML = h;
+  const ready = !!(anchorOf("寄") && anchorOf("引"));
+  $("randBtn").disabled = !ready;
+  const n = streak();
+  $("chkInfo").textContent = !ready ? "寄った端と引いた端の両方で床を合わせてから使えます" : n >= 2 ? "「良い」が 2 回続いたので確かめは終わりです（もう一度確かめるのは自由です）" : `これまで ${CHK["答え"].length} 回（続けて良い ${n} 回）`;
+}
+function streak() { let n = 0; for (let i = CHK["答え"].length - 1; i >= 0 && CHK["答え"][i]["答え"] === "良い"; i--) n++; return n; }
+
+// 動画のコマ（背景・端・確かめに使う）
+let vidReady = null, seekChain = Promise.resolve();
+function ensureVid() {
+  if (!vidReady) vidReady = (async () => {
+    const d = await api("/api/work?work=" + encodeURIComponent(WORK)), v = $("vid");
+    v.src = "/" + d["設定"]["動画"].split("/").map(encodeURIComponent).join("/");
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error("動画が読めません")); v.load(); });
+    return v;
+  })();
+  return vidReady;
+}
+function frameAt(t) {  // 時刻 t のコマ（映像の大きさの canvas）
+  const job = seekChain.then(async () => {
+    const v = await ensureVid();
+    await new Promise(r => { const on = () => { v.removeEventListener("seeked", on); clearTimeout(to); r(); }, to = setTimeout(on, 4000); v.addEventListener("seeked", on); v.currentTime = Math.max(0, Math.min(t, v.duration - 0.05)); });
+    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0); return c;
+  });
+  seekChain = job.catch(() => {}); return job;
+}
+
+async function selectTarget(k, t) {
+  if (busy) return;
+  TARGET = k; for (const x of ["寄", "引", "確かめ"]) $("tgt_" + x).classList.toggle("on", x === k);
+  $("tgt_確かめ").style.display = k === "確かめ" ? "" : "none";
+  if (k === "寄") { TGT_T = D["時刻"] ?? null; $("modeDepth").disabled = !(D["焦点の表"] || []).length; $("f").disabled = $("modeDepth").disabled; loadImage(D["自動"]?.["人のいない部屋"] || "確認/人のいない部屋.jpg", setup); return; }
+  TGT_T = k === "引" ? D["ズームの端"]["引"]["t"] : t;
+  const a = k === "引" ? anchorOf("引") : null;
+  const go = () => {
+    HAUTO = HAt(TGT_T); H = a ? a.H.flat() : HAUTO.slice();
+    $("modeDepth").disabled = true; $("f").disabled = true; setMode("corner");
+    if (a?.["角"]) { corners = a["角"].map(c => ({ cell: c[0].slice(), px: c[1].slice() })); H = hFromCorners(corners.map(c => [c.cell, c.px])) || H; }
+    if (a?.["線"]) { setMode("line"); LINES = a["線"].map(q => q.slice()); }  // 端の線で合わせた基準は、その線を出す
+    draw();
+  };
+  if (k === "引") loadImage(D["ズームの端"]["引"]["人のいない部屋"], go);
+  else { try { IMG = await frameAt(t); cv.width = IMG.width; cv.height = IMG.height; go(); } catch (e) { toast("コマが読めませんでした: " + e.message); } }
+}
+for (const k of ["寄", "引"]) $("tgt_" + k).onclick = () => selectTarget(k);
+
+async function afterApply() {  // 保存して反映した後: カメラ.json（C_直し）を読み直し、状態を出す
+  const was = TARGET;
+  await loadCam();
+  if (was === "確かめ") { await selectTarget("寄"); toast("確かめのコマを基準に足して計算し直しました。もう一度ランダムな一例で確かめてください"); randomExample(); }
+  else await selectTarget(was);
+}
+
+function runFloorJob(args) {  // 床を合わせる を動かし、終わるまで待つ
+  return new Promise(async (resolve, reject) => {
+    try {
+      const before = (await api("/api/work?work=" + encodeURIComponent(WORK)))["処理"]?.["更新"] || "";
+      await api("/api/job", { work:WORK, job:"align_floor", args });
+      $("job").innerHTML = '<div>動かしています…</div><div class="bar"><div style="width:5%"></div></div>';
+      const poll = setInterval(async () => {
+        try {
+          const d = await api("/api/work?work=" + encodeURIComponent(WORK)), p = d["処理"] || {};
+          if (p["処理"] !== "床を合わせる" && p["処理"] !== "カメラの動き" || p["更新"] === before) return;
+          const pct = p["割合"] ?? 0;
+          $("job").innerHTML = `<div>${esc(p["説明"])} ${pct}%</div><div class="bar"><div style="width:${pct}%"></div></div>` + (p["エラー"] ? `<div class="err">エラー: ${esc(p["エラー"])}</div>` : "");
+          if (p["エラー"]) { clearInterval(poll); reject(new Error(p["エラー"])); }
+          else if (p["終わった"] && !d["動いている"]) { clearInterval(poll); resolve(p); }
+        } catch (e) { /* 次の回でまた見る */ }
+      }, 2000);
+    } catch (e) { reject(e); }
+  });
+}
+$("endsBtn").onclick = async () => {
+  if (busy || !MOVING) return;
+  if (D["カメラの基準"]?.length && !confirm("部屋の写真を作り直すと、合わせた床の基準は消えます。作り直しますか？")) return;
+  busy = true; $("endsBtn").disabled = true;
+  try {
+    await api("/api/work/save", { work:WORK, name:"ズームの端の答え.json", data:{ "寄": +$("endT_寄").value, "引": +$("endT_引").value, "日時": new Date().toLocaleString("ja-JP") } });
+    await runFloorJob([]); toast("部屋の写真を作り直しました"); location.reload();
+  } catch (e) { toast("作り直せませんでした: " + e.message); }
+  busy = false; $("endsBtn").disabled = false;
+};
+
+function pickT() {  // ズームしている区間から 1 つ（合わせたコマから 1 秒以上離す）
+  const S = CAM["動いている区間"] || [], tot = S.reduce((a, s) => a + s[1] - s[0], 0), A = D["カメラの基準"] || [];
+  if (!tot) return null;
+  for (let i = 0; i < 40; i++) {
+    let r = Math.random() * tot, t = null;
+    for (const s of S) { if (r <= s[1] - s[0]) { t = s[0] + r; break; } r -= s[1] - s[0]; }
+    t = Math.round((t ?? S[0][0]) * 20) / 20;
+    if (A.every(a => Math.abs(a.t - t) > 1)) return t;
+  }
+  return null;
+}
+let CHK_FR = null;
+function drawChk() {  // ランダムな一例のコマに、計算したグリッドを今の濃さで重ねる（2026-12-09 使用者「ランダムな例も透かしたい」）
+  if (!CHK_FR || CHK_T == null) return;
+  const fr = CHK_FR, c = $("chkCv"); c.width = fr.width; c.height = fr.height; c.style.display = "";
+  const sv = [cv, ctx]; cv = c; ctx = c.getContext("2d"); ctx.drawImage(fr, 0, 0); ctx.globalAlpha = gridAlpha();
+  try { drawGrid(HAt(CHK_T), { minor:"rgba(80,255,255,.45)", major:"rgba(80,255,255,.95)", center:"#ffffff", room:"#ffd400" }); } finally { ctx.globalAlpha = 1; [cv, ctx] = sv; }
+}
+async function randomExample() {
+  CHK_T = pickT();
+  if (CHK_T == null) { toast("ズームしている区間がありません"); return; }
+  $("chkInfo").textContent = `${fmtT(CHK_T)}（拡大率 ${scaleAt(CHK_T).toFixed(3)}）を読んでいます…`;
+  try {
+    CHK_FR = await frameAt(CHK_T); drawChk();
+    $("chkInfo").textContent = `${fmtT(CHK_T)}（拡大率 ${scaleAt(CHK_T).toFixed(3)}）。床の線は床に合っていますか？`;
+    $("goodBtn").disabled = $("badBtn").disabled = false;
+  } catch (e) { toast("コマが読めませんでした: " + e.message); }
+}
+async function answer(ok) {
+  if (CHK_T == null) return;
+  const z = D["ズームの確かめ"] || {};
+  CHK["答え"].push({ t: CHK_T, "答え": ok ? "良い" : "ずれている", "日時": new Date().toLocaleString("ja-JP"),
+    "基準": (D["カメラの基準"] || []).map(a => [a["元"], a.t]), "四隅の最大": z["直した"] ? z["四隅の最大_後"] : z["四隅の最大_前"] ?? null });
+  $("goodBtn").disabled = $("badBtn").disabled = true;
+  try { await api("/api/work/save", { work:WORK, name:"床の確かめの答え.json", data:CHK }); } catch (e) { toast("答えを保存できませんでした: " + e.message); }
+  const t = CHK_T; CHK_T = null; endsStatus();
+  if (!ok) {
+    await selectTarget("確かめ", t); window.scrollTo({ top: $("wrap").offsetTop - 20, behavior: "smooth" });
+    toast("このコマで、黄色い丸 4 つを床の角に合わせて「保存して反映する」を押してください");
+  } else if (streak() >= 2) {
+    $("chkCv").style.display = "none";
+    try { await runFloorJob(["--sync-checks"]); } catch (e) {}
+    toast("「良い」が 2 回続きました。確かめは終わりです");
+  } else randomExample();
+}
+$("randBtn").onclick = randomExample;
+$("goodBtn").onclick = () => answer(true);
+$("badBtn").onclick = () => answer(false);
+
+init();
+</script>
+</body>
+</html>

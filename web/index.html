@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>曲を選ぶ</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button { min-height:44px; min-width:96px; font-size:16px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 14px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; }
+  td, th { padding:8px; border-bottom:1px solid #333; text-align:left; vertical-align:middle; }
+  th { color:var(--sub); font-weight:normal; font-size:14px; }
+  .small { color:var(--sub); font-size:14px; }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  a { color:var(--acc); }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:8px; display:none; z-index:9; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>曲を選ぶ</h1>
+</header>
+<main>
+  <section class="card">
+    <h2>動画の一覧</h2>
+    <div class="small">動画を <code>videos/raw/</code>（反転前）か <code>videos/flipped/</code>（反転後）に入れて、ここで曲を選びます。反転後が無い曲は、左右反転を自動で作ってから編集ホームへ進みます。</div>
+    <table id="songs"><thead><tr><th>曲</th><th>反転前</th><th>反転後</th><th></th></tr></thead><tbody></tbody></table>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <button id="reload">一覧を更新</button>
+      <a id="legacyMainLink" href="editor.html" class="small" style="margin-left:auto; display:none">本体（編集画面）を直接開く</a>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+let BUSY = false;
+function lockButtons(on) {
+  for (const b of document.querySelectorAll("#songs button, #reload")) b.disabled = on;
+}
+
+function openHome(song) {
+  location.href = "home.html?work=" + encodeURIComponent(song);
+}
+
+async function createWork(song, src) {
+  if (BUSY) return; BUSY = true; lockButtons(true);
+  try {
+    await api("/api/work/create", { "曲": song, "元": src });
+    toast(`「${song}」の準備を始めました。編集ホームへ移ります`);
+    openHome(song);
+  } catch (e) {
+    toast("始められませんでした: " + e.message);
+    BUSY = false; lockButtons(false);
+  }
+}
+
+async function loadSongs() {
+  const d = await api("/api/songs");
+  const tb = $("songs").tBodies[0]; tb.innerHTML = "";
+  if (!d["曲"].length) {
+    tb.innerHTML = '<tr><td colspan="4" class="small">動画がありません。フォルダに動画を入れて「一覧を読み直す」を押してください。</td></tr>';
+    return;
+  }
+  for (const s of d["曲"]) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><b>${esc(s["曲"])}</b></td><td>${s["反転前"] ? "あり" : "—"}</td><td>${s["反転後"] ? "あり" : "—"}</td><td></td>`;
+    const cell = tr.cells[3];
+    if (s["作品がある"]) {
+      const b = document.createElement("button");
+      b.textContent = "編集ホームを開く";
+      b.className = "main";
+      b.onclick = () => openHome(s["曲"]);
+      cell.append(b);
+    }
+    const c = document.createElement("button");
+    c.textContent = s["作品がある"] ? "素材を再読み込み" : (s["反転後"] ? "新規作成" : "左右反転して新規作成");
+    if (!s["作品がある"]) c.className = "main";
+    c.onclick = () => createWork(s["曲"], s["反転後"] ? "反転後" : "反転前");
+    if (s["作品がある"]) cell.append(" ");
+    cell.append(c);
+    tb.append(tr);
+  }
+}
+
+$("reload").onclick = () => loadSongs().catch(e => toast("一覧を読めませんでした: " + e.message));
+loadSongs().catch(e => toast("一覧を読めませんでした: " + e.message));
+fetch("sample_song_反転_フォーメーション.json", { method: "HEAD", cache: "no-store" })
+  .then(r => { if (r.ok && $("legacyMainLink")) $("legacyMainLink").style.display = ""; })
+  .catch(() => {});
+</script>
+</body>
+</html>

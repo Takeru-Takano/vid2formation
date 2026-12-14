@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人の登録（名前を付ける）</title>
+<style>
+  :root { --bg:#16181d; --card:#22252c; --fg:#eee; --sub:#9aa; --acc:#4fa3ff; --ok:#4caf50; --warn:#ffb300; --ng:#ef5350; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; padding-bottom:96px; }
+  header { padding:12px 16px; background:#0f1115; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  button { min-height:44px; min-width:44px; font-size:16px; border-radius:8px; border:1px solid #556; background:#2f3440; color:var(--fg); padding:0 12px; cursor:pointer; }
+  button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.on { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:bold; }
+  button.on.unk { background:#6a6f7a; border-color:#6a6f7a; }
+  button.on.notp { background:var(--ng); border-color:var(--ng); }
+  button:disabled { opacity:.45; cursor:default; }
+  input { font-size:16px; min-height:40px; border-radius:6px; border:1px solid #556; background:#1b1e24; color:var(--fg); padding:0 8px; }
+  select { font-size:16px; min-height:44px; border-radius:8px; border:1px solid #556; background:#1b1e24; color:var(--fg); padding:0 10px; }
+  .small { color:var(--sub); font-size:14px; }
+  .warn { color:var(--warn); }
+  .err { color:var(--ng); white-space:pre-wrap; }
+  a { color:var(--acc); }
+  /* 名前の一覧 */
+  .nameRow { display:flex; gap:6px; align-items:center; padding:4px 0; border-bottom:1px solid #333; flex-wrap:wrap; }
+  .nameRow .emo { width:3.2em; text-align:center; }
+  .nameRow .nm { width:10em; }
+  .nameRow .cnt { flex:1; min-width:8em; }
+  /* 仲間 */
+  .grp { border-bottom:1px solid #333; padding:12px 0; }
+  .grp .head { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grp .head b { font-size:18px; }
+  .grp .grpChk { width:22px; height:22px; min-height:auto; padding:0; margin:0; accent-color:var(--acc); cursor:pointer; flex-shrink:0; }
+  .grp .imgs { display:flex; gap:8px; margin:8px 0; overflow-x:auto; }
+  .grp .imgs img { height:220px; border-radius:6px; background:#000; cursor:zoom-in; }
+  .grp .choices { display:flex; gap:6px; flex-wrap:wrap; }
+  .grp.done .head b::after { content:" ✓"; color:var(--ok); }
+  .grp.selected { background:#1a2636; border:1px solid var(--acc); border-radius:10px; padding:12px; margin:6px 0; }
+  .grp.focus { background:#2a2216; border:2px solid var(--warn); border-radius:10px; padding:12px; margin:8px 0; }
+  .grp.focus.selected { background:#1d2838; border:2px solid var(--acc); }
+  /* 一括選択・一括設定バー */
+  .bulkBar { background:#1b1e24; border:1px solid #3c4250; border-radius:10px; padding:12px; margin:10px 0 12px; display:flex; flex-direction:column; gap:10px; }
+  .bulkBar .bulkInfo { font-size:14px; color:var(--sub); }
+  .bulkBar .bulkInfo b { color:var(--fg); }
+  .bulkBar .bulkRow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .bulkBar select { min-width:11em; }
+  .noticeCard { background:#2b2314; border:1px solid #8a621c; border-radius:10px; padding:12px 14px; margin-bottom:14px; color:#f4c56a; font-size:14px; }
+  .noticeRow { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:6px 0; border-top:1px solid #493718; }
+  .noticeRow:first-of-type { border-top:none; }
+  .noticeBtn { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border-radius:8px; border:1px solid var(--warn); background:#593d12; color:#fff; text-decoration:none; font-size:14px; font-weight:700; white-space:nowrap; }
+  .noticeBtn:hover { background:#755017; }
+  details > summary { cursor:pointer; min-height:44px; line-height:44px; font-size:16px; }
+  /* 下の帯 */
+  #foot { position:fixed; left:0; right:0; bottom:0; background:#0f1115ee; padding:10px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #foot .info { flex:1; min-width:12em; }
+  .toggleBox { display:inline-flex; align-items:center; gap:8px; min-height:42px; padding:0 14px; border-radius:999px; border:1px solid #556; background:#262b36; color:var(--fg); font-size:15px; font-weight:600; cursor:pointer; user-select:none; }
+  .toggleBox input { width:18px; height:18px; min-height:auto; margin:0; padding:0; accent-color:var(--acc); cursor:pointer; }
+  #zoom { position:fixed; inset:0; background:#000d; display:none; flex-direction:column; gap:12px; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; z-index:10; }
+  #zoom img { max-width:96vw; max-height:82vh; border-radius:6px; object-fit:contain; }
+  #zoom .zoomBar { display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; }
+  #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:8px; display:none; z-index:11; }
+</style>
+<script src="nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>3. 人の登録（名前を付ける）</h1>
+  <span id="workLabel" class="small"></span>
+  <label class="toggleBox" title="チェックを外すと枠と骨組みを消して素の写真だけ表示します"><input type="checkbox" id="showOverlay" checked> 枠と骨組みを表示</label>
+  <button id="oddBtn" title="気づいたおかしな所を記録します（改善に使います）">問題を報告</button>
+</header>
+<main>
+  <section id="noticeCard" class="noticeCard" style="display:none"></section>
+  <section class="card">
+    <h2>名前の一覧</h2>
+    <div class="small">
+      動画に出てくる人の名前です。並びがフォーメーション図の d1, d2, … の順になります。絵文字・名前は書き換えられます。<br>
+      下の「仲間」（同じ人らしい映り方のまとまり）ごとに、だれかを選んでください。
+      <b>同じ名前を2つ以上の仲間に付けてかまいません</b>（同じ人としてまとめます）。
+    </div>
+    <label style="display:inline-block;margin:6px 0"><input type="checkbox" id="useEmoji" checked> 絵文字を使う（外すと、図の丸には名前の頭文字が出ます。頭文字が同じ人は見分けがつくまで文字を足します）</label>
+    <div id="names"></div>
+    <div style="margin-top:8px"><button id="addName">メンバーを追加</button></div>
+    <p id="nameWarn" class="warn"></p>
+  </section>
+
+  <section class="card">
+    <h2>仲間</h2>
+    <div class="small">画像の緑の枠の人に名前を付けます。画像を押すと大きく見られます。
+      1つの仲間に2人が混ざって見えるときは、多く映っている人を選ぶか「分からない」にして、「おかしい」で知らせてください。</div>
+    <div id="bulkBar" class="bulkBar">
+      <div id="bulkInfo" class="bulkInfo"></div>
+      <div class="bulkRow">
+        <button id="bulkSelLong" type="button">未選択（長い仲間）を選択</button>
+        <button id="bulkSelAll" type="button">未選択をすべて選択（短い含む）</button>
+        <button id="bulkClear" type="button">選択解除</button>
+      </div>
+      <div class="bulkRow">
+        <select id="bulkTarget" aria-label="一括で設定する割り当て先"></select>
+        <button id="bulkApply" type="button" class="main">選択中にまとめて設定</button>
+        <button id="bulkUndo" type="button" style="display:none">直前の一括設定を戻す</button>
+      </div>
+    </div>
+    <div id="groups"></div>
+    <details id="shortBox" style="display:none"><summary id="shortSum"></summary><div id="shortGroups"></div></details>
+  </section>
+  <div id="loadErr" class="err"></div>
+</main>
+<div id="foot">
+  <div class="info"><span id="count"></span><br><span id="status" class="small"></span></div>
+  <button id="saveBtn" class="main">保存して見本を自動生成</button>
+</div>
+<div id="zoom">
+  <img id="zoomImg" alt="">
+  <div class="zoomBar" id="zoomBar">
+    <label class="toggleBox" title="チェックを外すと枠と骨組みを消して素の写真だけ表示します"><input type="checkbox" id="zoomShowOverlay" checked> 枠と骨組みを表示</label>
+    <button id="zoomClose" type="button">閉じる</button>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : { cache:"no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+const WORK = new URLSearchParams(location.search).get("work");
+const FOCUS_GROUPS = new Set((new URLSearchParams(location.search).get("focus") || "").split(",").map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0));
+const fileUrl = rel => "/projects/" + encodeURIComponent(WORK) + "/" + rel.split("/").map(encodeURIComponent).join("/");
+async function getFile(rel) {   // 作品のフォルダのファイル（無ければ null）
+  const r = await fetch(fileUrl(rel), { cache:"no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(rel + ": HTTP " + r.status);
+  return r.json();
+}
+const fmtT = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+// 名前は id で持つ（名前を書き換えても、付けた仲間はそのまま）
+let NAMES = [];        // [{id, name, emoji}]
+let USE_EMOJI = true;  // 2026-12-09 使用者: 絵文字が無い場合もあるので あり・なし を切り替える（なしは頭文字）
+let ANS = {};          // 仲間の番号 → 名前の id か "分からない" か "人ではない"
+let TRACK_ANS = {};    // かたまり単位の上書き（clash.html や 3.5 で付けたもの。保存時に消さない）
+let GROUPS = [];       // 登録の候補.json の仲間
+let SHOW_OVERLAY = true;
+let ZOOM_ITEM = null;
+let SELECTED = new Set(); // 一括設定で選択中の仲間番号（数値）
+let LAST_BULK_UNDO = null; // 直前の一括設定前の ANS の浅いコピー
+let nextId = 1;
+const SPECIAL = ["分からない", "人ではない"];
+const newName = (name, emoji) => ({ id:"n" + (nextId++), name, emoji:emoji || "" });
+
+function photoUrl(v) {
+  if (SHOW_OVERLAY || v["k"] == null || !Array.isArray(v["box"])) return fileUrl(v["画像"]);
+  return `/api/photo/plain?work=${encodeURIComponent(WORK)}&k=${v["k"]}&box=${v["box"].join(",")}&mode=reg`;
+}
+
+function openZoom(v) {
+  ZOOM_ITEM = v;
+  $("zoomImg").src = photoUrl(v);
+  $("zoom").style.display = "flex";
+}
+
+function closeZoom() {
+  $("zoom").style.display = "none";
+  ZOOM_ITEM = null;
+}
+
+function setShowOverlay(on) {
+  SHOW_OVERLAY = !!on;
+  $("showOverlay").checked = SHOW_OVERLAY;
+  $("zoomShowOverlay").checked = SHOW_OVERLAY;
+  for (const im of document.querySelectorAll(".grp .imgs img")) {
+    if (!im._photo) continue;
+    const next = photoUrl(im._photo);
+    if (im.getAttribute("src") !== next) im.src = next;
+  }
+  if (ZOOM_ITEM && $("zoom").style.display === "flex") {
+    const next = photoUrl(ZOOM_ITEM);
+    if ($("zoomImg").getAttribute("src") !== next) $("zoomImg").src = next;
+  }
+}
+
+function usedCount(id) { return Object.values(ANS).filter(v => v === id).length; }
+
+function renderNames() {
+  const box = $("names"); box.innerHTML = "";
+  NAMES.forEach((n, i) => {
+    const row = document.createElement("div"); row.className = "nameRow";
+    row.innerHTML = `<span class="small">d${i + 1}</span>
+      <input class="emo" value="${esc(n.emoji)}" aria-label="絵文字" ${USE_EMOJI ? "" : 'style="display:none"'}>
+      <input class="nm" value="${esc(n.name)}" aria-label="名前">
+      <span class="cnt small"></span>
+      <button title="上へ">↑</button><button title="下へ">↓</button><button title="消す">✕</button>`;
+    const [emo, nm] = row.querySelectorAll("input");
+    const [up, down, del] = row.querySelectorAll("button");
+    const c = usedCount(n.id);
+    row.querySelector(".cnt").innerHTML = c ? `仲間 ${c}つ` : '<span class="warn">まだ誰にも付けていない</span>';
+    emo.oninput = () => { n.emoji = emo.value.trim(); renderGroups(); renderBulkBar(); };
+    nm.onchange = () => { n.name = nm.value.trim(); renderGroups(); renderSummary(); renderBulkBar(); };
+    up.disabled = i === 0; down.disabled = i === NAMES.length - 1;
+    up.onclick = () => { [NAMES[i - 1], NAMES[i]] = [NAMES[i], NAMES[i - 1]]; renderAll(); };
+    down.onclick = () => { [NAMES[i + 1], NAMES[i]] = [NAMES[i], NAMES[i + 1]]; renderAll(); };
+    del.onclick = () => {
+      if (c && !confirm(`「${n.name}」は仲間 ${c}つに付いています。消すと、その仲間は名前なしに戻ります。消しますか？`)) return;
+      for (const k in ANS) if (ANS[k] === n.id) delete ANS[k];
+      if (LAST_BULK_UNDO) { for (const k in LAST_BULK_UNDO) if (LAST_BULK_UNDO[k] === n.id) delete LAST_BULK_UNDO[k]; }
+      NAMES.splice(i, 1); renderAll();
+    };
+    box.append(row);
+  });
+}
+
+function groupRow(g) {
+  const num = Number(g["番号"]);
+  const isSel = SELECTED.has(num);
+  const div = document.createElement("div");
+  div.className = "grp" + (FOCUS_GROUPS.has(num) ? " focus" : "") + (isSel ? " selected" : "");
+  div.id = "g" + g["番号"];
+  div.dataset.group = String(num);
+  const span = g["始め"] != null ? `${fmtT(g["始め"])}〜${fmtT(g["終わり"])}` : "";
+  div.innerHTML = `<div class="head"><input type="checkbox" class="grpChk" aria-label="仲間 ${esc(g["番号"])} を選択"><b>仲間 ${g["番号"]}</b><span>${g["長さ"].toFixed(1)}秒</span>
+      <span class="small">${g["かたまり数"] ?? ""}かたまり ${span}</span><span style="flex:1"></span>
+      <button class="odd">おかしい</button></div><div class="imgs"></div><div class="choices"></div>`;
+  const chk = div.querySelector(".grpChk");
+  chk.checked = isSel;
+  chk.onchange = () => {
+    if (chk.checked) SELECTED.add(num);
+    else SELECTED.delete(num);
+    div.classList.toggle("selected", chk.checked);
+    renderBulkBar();
+  };
+  const imgs = div.querySelector(".imgs");
+  for (const v of g["代表"] || []) {
+    if (!v["画像"]) continue;
+    const im = document.createElement("img"); im.loading = "lazy"; im._photo = v; im.src = photoUrl(v); im.title = fmtT(v["t"]);
+    im.onclick = () => openZoom(v);
+    imgs.append(im);
+  }
+  if (!imgs.children.length) imgs.innerHTML = '<span class="small">画像がありません</span>';
+  div.querySelector(".odd").onclick = () => report(g);
+  fillChoices(div, g);
+  return div;
+}
+
+function fillChoices(div, g) {
+  const ch = div.querySelector(".choices"); ch.innerHTML = "";
+  const cur = ANS[g["番号"]];
+  const mk = (label, val, cls) => {
+    const b = document.createElement("button"); b.textContent = label;
+    if (cur === val) b.className = "on " + (cls || "");
+    b.onclick = () => { if (ANS[g["番号"]] === val) delete ANS[g["番号"]]; else ANS[g["番号"]] = val; fillChoices(div, g); renderNames(); renderSummary(); renderBulkBar(); };
+    ch.append(b);
+  };
+  for (const n of NAMES) mk(`${USE_EMOJI ? n.emoji : ""} ${n.name}`.trim(), n.id);
+  mk("分からない", "分からない", "unk"); mk("人ではない", "人ではない", "notp");
+  div.classList.toggle("done", cur != null);
+}
+
+function renderBulkBar() {
+  const longUnset = GROUPS.filter(g => !g["短い"] && ANS[g["番号"]] == null).length;
+  const shortUnset = GROUPS.filter(g => g["短い"] && ANS[g["番号"]] == null).length;
+  $("bulkInfo").innerHTML = `未選択: 長い仲間 <b>${longUnset}件</b>・短い仲間 <b>${shortUnset}件</b> ／ 選択中: <b>${SELECTED.size}件</b>`;
+  const sel = $("bulkTarget");
+  const prevVal = sel.value;
+  sel.innerHTML = "";
+  for (const n of NAMES) {
+    const opt = document.createElement("option");
+    opt.value = n.id;
+    opt.textContent = `${USE_EMOJI ? n.emoji : ""} ${n.name}`.trim();
+    sel.append(opt);
+  }
+  for (const sp of SPECIAL) {
+    const opt = document.createElement("option");
+    opt.value = sp;
+    opt.textContent = sp;
+    sel.append(opt);
+  }
+  if (prevVal && [...sel.options].some(o => o.value === prevVal)) sel.value = prevVal;
+  $("bulkSelLong").disabled = longUnset === 0;
+  $("bulkSelAll").disabled = (longUnset + shortUnset) === 0;
+  $("bulkClear").disabled = SELECTED.size === 0;
+  $("bulkApply").disabled = SELECTED.size === 0 || !sel.options.length;
+  $("bulkUndo").style.display = LAST_BULK_UNDO ? "" : "none";
+  $("bulkUndo").disabled = !LAST_BULK_UNDO;
+}
+
+function syncGroupSelectionUI() {
+  for (const div of document.querySelectorAll(".grp")) {
+    const num = Number(div.dataset.group);
+    const on = SELECTED.has(num);
+    div.classList.toggle("selected", on);
+    const chk = div.querySelector(".grpChk");
+    if (chk) chk.checked = on;
+  }
+  renderBulkBar();
+}
+
+function renderGroups() {
+  const long = GROUPS.filter(g => !g["短い"]), short = GROUPS.filter(g => g["短い"]);
+  $("groups").innerHTML = ""; long.forEach(g => $("groups").append(groupRow(g)));
+  $("shortGroups").innerHTML = ""; short.forEach(g => $("shortGroups").append(groupRow(g)));
+  $("shortBox").style.display = short.length ? "" : "none";
+  $("shortSum").textContent = `短い仲間 ${short.length}つ（1秒ほどしか映っていない。付けなくてもかまいません）`;
+}
+
+function renderSummary() {
+  const used = NAMES.filter(n => usedCount(n.id));
+  const unused = NAMES.filter(n => !usedCount(n.id));
+  const left = GROUPS.filter(g => !g["短い"] && ANS[g["番号"]] == null).length;
+  $("count").innerHTML = `追う人数: <b>${used.length}人</b>（名前を付けた数）` + (left ? ` <span class="warn">・まだ選んでいない仲間 ${left}つ</span>` : "");
+  $("nameWarn").textContent = unused.length ? `誰にも付けていない名前: ${unused.map(n => n.name).join("、")}（この人は追いません。動画にいる人なら、どれかの仲間に付けてください）` : "";
+}
+
+function renderAll() { renderNames(); renderGroups(); renderSummary(); renderBulkBar(); }
+
+async function report(g) {
+  const memo = prompt(g ? `仲間 ${g["番号"]} のおかしい所（例: 2人が混ざっている）` : "おかしい所のメモ（何が、どこで）", ""); if (memo === null) return;
+  const body = { work:WORK, "段階":"3 人の登録", "メモ":(g ? `仲間 ${g["番号"]}: ` : "") + memo.trim() };
+  if (g && g["代表"] && g["代表"][0]) body["時刻"] = g["代表"][0]["t"];
+  if (g && ANS[g["番号"]] && !SPECIAL.includes(ANS[g["番号"]])) body["名前"] = (NAMES.find(n => n.id === ANS[g["番号"]]) || {}).name;
+  try { await api("/api/report", body); toast("記録しました"); } catch (e) { toast("記録できませんでした: " + e.message); }
+}
+
+function answerData() {
+  const names = NAMES.map(n => [n.name.trim(), n.emoji.trim()]);
+  const byId = Object.fromEntries(NAMES.map(n => [n.id, n.name.trim()]));
+  const map = {};
+  for (const [k, v] of Object.entries(ANS)) map[k] = SPECIAL.includes(v) ? v : byId[v];
+  const out = { "名前":names, "仲間":map, "絵文字を使う":USE_EMOJI };
+  if (Object.keys(TRACK_ANS).length) out["かたまり"] = { ...TRACK_ANS };
+  return out;
+}
+
+async function save() {
+  const bad = NAMES.filter(n => !n.name.trim());
+  if (bad.length) { toast("名前が空の行があります"); return; }
+  const seen = new Set(), dup = NAMES.map(n => n.name.trim()).filter(n => seen.has(n) || !seen.add(n));
+  if (dup.length) { toast("同じ名前が2行あります: " + dup.join("、")); return; }
+  if (NAMES.some(n => SPECIAL.includes(n.name.trim()))) { toast("「分からない」「人ではない」は名前に使えません"); return; }
+  const used = NAMES.filter(n => usedCount(n.id)).length;
+  if (!used) { toast("どの仲間にも名前が付いていません"); return; }
+  const left = GROUPS.filter(g => !g["短い"] && ANS[g["番号"]] == null).length;
+  if (left && !confirm(`まだ選んでいない仲間が ${left}つあります（名前なしとして扱います）。このまま進めますか？`)) return;
+  $("saveBtn").disabled = true;
+  try {
+    let prev = null;
+    try { prev = ((await api("/api/work?work=" + encodeURIComponent(WORK)))["処理"] || {})["開始"] || null; } catch (e) { /* 前の処理が分からなくても進める */ }
+    try {
+      const latest = await getFile("登録の答え.json");
+      if (latest && latest["かたまり"] && typeof latest["かたまり"] === "object") {
+        TRACK_ANS = { ...TRACK_ANS, ...latest["かたまり"] };
+      }
+    } catch (e) {}
+    await api("/api/work/save", { work:WORK, name:"登録の答え.json", data:answerData() });
+    $("status").textContent = "保存しました。見本を作っています…";
+    await api("/api/job", { work:WORK, job:"register_people", args:["--apply"] });
+    watch(prev);
+  } catch (e) { $("status").innerHTML = `<span class="err">できませんでした: ${esc(e.message)}</span>`; $("saveBtn").disabled = false; }
+}
+
+async function renderNotices() {
+  const box = $("noticeCard");
+  let reg = null;
+  try { reg = await getFile("登録.json"); } catch (e) { reg = null; }
+  const list = (reg && reg["知らせ"]) || [];
+  if (!list.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  box.style.display = "";
+  box.innerHTML = `<div style="font-weight:700;margin-bottom:4px">⚠ 登録の知らせ ${list.length} 件</div>` + list.map(x => {
+    const isClash = x["種類"] === "同じ名前の仲間が同じ時刻にいる";
+    const q = new URLSearchParams({ work: WORK });
+    if (x["名前"]) q.set("name", x["名前"]);
+    const m = String(x["メモ"] || "").match(/仲間\s*\[([0-9,\s]+)\]/);
+    const gs = (x["値"] && Array.isArray(x["値"]["仲間"])) ? x["値"]["仲間"] : (m ? m[1].split(",").map(s => s.trim()).filter(Boolean) : []);
+    if (gs.length) q.set("groups", gs.join(","));
+    const act = isClash ? `<a class="noticeBtn" href="clash.html?${q.toString()}">画像で確認する</a>` : "";
+    return `<div class="noticeRow"><div style="flex:1;min-width:220px">・<b>${esc(x["種類"])}</b>${x["名前"] ? "（" + esc(x["名前"]) + "）" : ""}${x["メモ"] ? ": " + esc(x["メモ"]) : ""}<br><span style="color:#d9b574">　→ ${esc(x["直し方"] || "")}</span></div>${act}</div>`;
+  }).join("");
+}
+
+function watch(prevStart) {
+  const t0 = Date.now();
+  const h = setInterval(async () => {
+    let d; try { d = await api("/api/work?work=" + encodeURIComponent(WORK)); } catch (e) { return; }
+    const p = d["処理"] || {};
+    const mine = p["処理"] === "人の登録" && p["開始"] !== prevStart;
+    if (mine && !d["動いている"] && (p["終わった"] || p["エラー"])) {
+      clearInterval(h); $("saveBtn").disabled = false;
+      if (p["エラー"]) { $("status").innerHTML = `<span class="err">失敗しました: ${esc(p["エラー"])}</span>`; return; }
+      $("status").innerHTML = `終わりました: ${esc(p["説明"])}　<a href="home.html?work=${encodeURIComponent(WORK)}">編集ホームに戻る</a>`;
+      toast("見本ができました");
+      renderNotices();
+    } else if (mine) {
+      $("status").textContent = `見本を作っています… ${p["割合"] ?? 0}% ${p["説明"] || ""}`;
+    } else if (Date.now() - t0 > 60000 && !d["動いている"]) {
+      clearInterval(h); $("saveBtn").disabled = false;
+      $("status").innerHTML = '<span class="err">処理が始まりませんでした。もう一度押すか、編集ホームで確かめてください。</span>';
+    }
+  }, 2000);
+}
+
+async function load() {
+  if (!WORK) { $("loadErr").textContent = "作品が選ばれていません（編集ホームから開いてください）"; return; }
+  $("workLabel").textContent = "作品: " + WORK;
+  if ($("backTop")) $("backTop").href = "home.html?work=" + encodeURIComponent(WORK);
+  const cand = await getFile("登録の候補.json");
+  if (!cand) { $("loadErr").textContent = "登録の候補.json がありません。先に「人の登録」の候補を作ってください（python 製品/register_people.py --work " + WORK + "）。"; return; }
+  GROUPS = cand["仲間"] || [];
+  let prev = null;
+  try { prev = await getFile("登録の答え.json"); } catch (e) { /* 前の答えが読めなければ最初から */ }
+  const src = (prev && prev["名前"] && prev["名前"].length) ? prev["名前"] : (cand["名前の候補"] || []);
+  NAMES = src.map(([n, e]) => newName(n, e));
+  if (prev && prev["絵文字を使う"] === false) USE_EMOJI = false;
+  $("useEmoji").checked = USE_EMOJI;
+  $("useEmoji").onchange = () => { USE_EMOJI = $("useEmoji").checked; renderAll(); };
+  if (prev && prev["かたまり"] && typeof prev["かたまり"] === "object") {
+    TRACK_ANS = { ...prev["かたまり"] };
+  } else {
+    try {
+      const reg = await getFile("登録.json");
+      if (reg && reg["かたまり"] && typeof reg["かたまり"] === "object") TRACK_ANS = { ...reg["かたまり"] };
+    } catch (e) {}
+  }
+  if (prev && prev["仲間"]) {
+    const idOf = Object.fromEntries(NAMES.map(n => [n.name, n.id]));
+    for (const [k, v] of Object.entries(prev["仲間"])) {
+      if (SPECIAL.includes(v)) ANS[k] = v;
+      else if (v) { if (!idOf[v]) { const n = newName(v, ""); NAMES.push(n); idOf[v] = n.id; } ANS[k] = idOf[v]; }
+    }
+    $("status").textContent = "前に保存した答えを読み込みました（続きから）";
+  }
+  renderAll();
+  await renderNotices();
+  if (FOCUS_GROUPS.size) {
+    const first = [...FOCUS_GROUPS][0];
+    const el = document.getElementById("g" + first);
+    if (el) {
+      if (el.closest("details")) el.closest("details").open = true;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+}
+
+$("addName").onclick = () => { NAMES.push(newName("新しい人", "🙂")); renderAll(); const ins = $("names").querySelectorAll(".nm"); ins[ins.length - 1].select(); };
+$("bulkSelLong").onclick = () => {
+  let added = 0;
+  for (const g of GROUPS) {
+    if (!g["短い"] && ANS[g["番号"]] == null) {
+      SELECTED.add(Number(g["番号"]));
+      added++;
+    }
+  }
+  syncGroupSelectionUI();
+  toast(added ? `未選択の長い仲間 ${added}件を選択しました` : "未選択の長い仲間はありません");
+};
+$("bulkSelAll").onclick = () => {
+  let added = 0, hasShort = false;
+  for (const g of GROUPS) {
+    if (ANS[g["番号"]] == null) {
+      SELECTED.add(Number(g["番号"]));
+      added++;
+      if (g["短い"]) hasShort = true;
+    }
+  }
+  if (hasShort) $("shortBox").open = true;
+  syncGroupSelectionUI();
+  toast(added ? `未選択の仲間 ${added}件を選択しました` : "未選択の仲間はありません");
+};
+$("bulkClear").onclick = () => {
+  SELECTED.clear();
+  syncGroupSelectionUI();
+};
+$("bulkApply").onclick = () => {
+  if (SELECTED.size === 0) return;
+  const sel = $("bulkTarget");
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt) return;
+  const val = opt.value;
+  const label = opt.textContent;
+  const count = SELECTED.size;
+  if (!confirm(`選択中の ${count} 件を「${label}」にまとめて設定しますか？`)) return;
+  LAST_BULK_UNDO = { ...ANS };
+  for (const num of SELECTED) ANS[num] = val;
+  SELECTED.clear();
+  renderAll();
+  toast(`${count} 件を「${label}」にまとめて設定しました`);
+};
+$("bulkUndo").onclick = () => {
+  if (!LAST_BULK_UNDO) return;
+  ANS = { ...LAST_BULK_UNDO };
+  LAST_BULK_UNDO = null;
+  renderAll();
+  toast("直前の一括設定を元に戻しました");
+};
+$("saveBtn").onclick = save;
+$("oddBtn").onclick = () => report(null);
+$("showOverlay").onchange = () => setShowOverlay($("showOverlay").checked);
+$("zoomShowOverlay").onchange = () => setShowOverlay($("zoomShowOverlay").checked);
+$("zoomImg").onclick = e => e.stopPropagation();
+$("zoomBar").onclick = e => e.stopPropagation();
+$("zoomClose").onclick = e => { e.stopPropagation(); closeZoom(); };
+$("zoom").onclick = e => { if (e.target === $("zoom")) closeZoom(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("zoom").style.display === "flex") closeZoom();
+});
+load().catch(e => $("loadErr").textContent = "読めませんでした: " + e.message);
+</script>
+</body>
+</html>
